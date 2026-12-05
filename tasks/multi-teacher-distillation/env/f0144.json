@@ -1,0 +1,1 @@
+{"path": "mopd-router/verl/.gemini/config.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "have_fun: false\ncode_review:\n  disable: false\n  comment_severity_threshold: HIGH\n  max_review_comments: -1\n  pull_request_opened:\n    help: false\n    summary: false\n    code_review: true\nignore_patterns: []\n"}

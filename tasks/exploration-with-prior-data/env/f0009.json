@@ -1,0 +1,1 @@
+{"path": "supe/configs/rlpd_pixels_config.py", "language": "python", "ranges": [], "whole": false, "open": null, "code": "from configs import drq_config\n\n\ndef get_config():\n    config = drq_config.get_config()\n\n    config.num_qs = 10\n    config.num_min_qs = 1\n\n    config.critic_layer_norm = True\n    config.backup_entropy = False\n\n    return config\n"}

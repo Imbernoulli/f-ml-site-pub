@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/e2e/configs/multiple_modifiers_gptq_awq.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "cadence: \"nightly\"\nmodel: TinyLlama/TinyLlama-1.1B-Chat-v1.0\nrecipe: tests/e2e/recipes/non_uniform/recipe_gptq_awq.yaml\ndataset_id: perfectblend\ndataset_split: \"train[:256]\"\nnum_calibration_samples: 256\n"}

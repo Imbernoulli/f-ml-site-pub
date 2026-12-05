@@ -1,0 +1,1 @@
+{"path": "mergekit/examples/arcee_fusion.yml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "models:\n  - model: model_a\n  - model: model_b\nmerge_method: arcee_fusion\nbase_model: model_a\ndtype: bfloat16\n"}

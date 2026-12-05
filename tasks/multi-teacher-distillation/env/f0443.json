@@ -1,0 +1,1 @@
+{"path": "mopd-router/verl/recipe/fapo/runtime_env.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "working_dir: ./\nexcludes: [\"/.git/\"]\nenv_vars:\n  TORCH_NCCL_AVOID_RECORD_STREAMS: \"1\"\n  VLLM_USE_V1: \"1\"\n"}

@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/sparsity/sparsegpt/sparsegpt_configs/sparse/tiny_llama_sparse.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "cadence: \"commit\"\ntest_type: \"sanity\"\nmodel: \"nm-testing/tinysmokellama-3.2\"\ndataset: open_platypus\nrecipe: \"tests/llmcompressor/transformers/sparsegpt/recipes/sparse.yaml\"\nsparsity: 0.3"}

@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="canonical" href="https://fantastic-ml.com/tasks/code-as-policies/muse-wonder-full/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FantasticML">
+<meta property="og:url" content="https://fantastic-ml.com/tasks/code-as-policies/muse-wonder-full/">
+<meta property="og:title" content="Measure, Verify, Repair: Spending Model Calls to Make Each Executed Robot Program Count · Muse Wonder Full · FantasticML">
+<meta property="og:description" content="A code-as-policies agent with a frozen coder can execute only a few program blocks per trial, while model calls are comparatively plentiful. We propose a measure-verify-repair (MVR) plan/replan policy that spends calls to make each executed block count. In a multi-turn trial the first block only mea">
+<meta property="og:image" content="https://fantastic-ml.com/film/poster.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<title>Measure, Verify, Repair: Spending Model Calls to Make Each Executed Robot Program Count · Muse Wonder Full · FantasticML</title>
+<meta name="description" content="A code-as-policies agent with a frozen coder can execute only a few program blocks per trial, while model calls are comparatively plentiful. We propose a measure-verify-repair (MVR) plan/replan policy that spends calls to make each executed block count. In a multi-turn trial the first block only mea">
+<link rel="icon" href="../../../favicon.ico" sizes="32x32">
+<link rel="icon" href="../../../static/img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../../../static/img/icon-180.png">
+<link rel="preload" href="../../../static/fonts/Fraunces.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../../../static/fonts/SourceSans3.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../../static/css/site.css?v=4d585d9461">
+<link rel="stylesheet" href="../../../static/vendor/katex/katex.min.css"><link rel="stylesheet" href="../../../static/css/session.css?v=c82096b883">
+</head>
+<body class="run" data-root="../../../">
+<svg class="defs" width="0" height="0" aria-hidden="true"><defs><filter id="torn" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="7" xChannelSelector="R" yChannelSelector="G"/></filter><filter id="torn2" x="-6%" y="-20%" width="112%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.09" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="4" xChannelSelector="R" yChannelSelector="G"/></filter></defs></svg>
+<header class="top"><div class="wrap">
+<a class="mark" href="../../../">FantasticML</a>
+<nav aria-label="Site"><a href="../../../tasks/" aria-current="page">Tasks</a><a href="../../../leaderboard/">Leaderboard</a><a href="../../../about/">About</a></nav>
+</div></header>
+<main>
+
+<section class="run-head"><div class="wrap narrow">
+<p class="crumb"><a href="../../">Tasks</a> / <a href="../">Code-as-Policies</a></p>
+<p class="who"><span class="dot above" style="--c:#0251A4" title="Muse Wonder Full"></span><b>Muse Wonder Full</b><span class="har">in Muse Code</span><span class="state below">below the human SOTA</span></p>
+<h1>Measure, Verify, Repair: Spending Model Calls to Make Each Executed Robot Program Count</h1><p class="abs">A code-as-policies agent with a frozen coder can execute only a few program blocks per trial, while model calls are comparatively plentiful. We propose a measure-verify-repair (MVR) plan/replan policy that spends calls to make each executed block count. In a multi-turn trial the first block only measures the scene; later blocks are chosen from several candidate programs by static filtering and a judge call; every block carries generic helper routines that verify grasps and correct placements from fresh measurements, so retries cost no regeneration; and, while blocks and calls remain, the policy chooses to finish only when an independent visual verifier, which is told to distrust the program&#x27;s own claims, confirms the goal. An optional rehearsal phase distils practice trials into object names, lessons and a skill library. MVR reaches a success rate of 0.100 on NutAssembly, second only to the strongest published baseline there, and 0.100 on TwoArmLift, which is above the multi-turn text starter but below four published baselines; on Handover it reaches only 0.020, below the starter and well below the best baseline.</p>
+
+<p class="links"><a class="more" href="session/">The session</a><a class="more" href="#code">The submitted code</a></p>
+</div></section>
+<div class="wrap narrow">
+<article class="prose writeup"><h2 id="writeup-introduction">Introduction</h2>
+<p>In code-as-policies robot manipulation, a frozen coding model turns a natural-language goal and the
+docstrings of a robot API into a Python program, the program runs, and the policy may then read the
+console output, look at the scene and ask for a new program. The question this task poses is what
+that per-turn policy should be: what to prompt, whether and how to inspect the scene, and when to
+regenerate, given a fixed coder, a fixed API, a fixed execution loop and a fixed budget of model
+calls per trial [<a href="#ref-1">1</a>].</p>
+<p>Three properties make this hard. First, the coder plans blind: it sees the goal and the API docstrings
+but not coordinates, so a first program usually hard-codes positions it has guessed. Second, the
+loop is short. Only a small, fixed number of program blocks may execute in a trial, and every
+regeneration spends one of them, so a policy that learns from failure one block at a time runs out
+of blocks before it runs out of ideas. Third, the policy has to decide when it is done, and the
+coder's own report is a poor witness: a program that prints "success" has not thereby succeeded, and
+self-correction without external evidence is known to be unreliable [<a href="#ref-2">2</a>].</p>
+<p>The field's answers form a ladder. CaP-X adds multi-turn text feedback, visual differencing of the
+scene, parallel candidates with synthesis and a skill library built from rehearsal
+[<a href="#ref-1">1</a>]; Code-as-Monitor has the model write constraint-checking code to detect failures
+[<a href="#ref-3">3</a>]; Graph-as-Policy organises the work as a graph of agents with rehearsal
+self-learning [<a href="#ref-4">4</a>]; and ASPIRE runs a fix loop with evolutionary search over programs
+[<a href="#ref-5">5</a>]. Our starting point was a simple observation about the resource budget: executed
+blocks are scarce and model calls are not. Our policy is designed around spending the plentiful
+resource to protect the scarce one.</p>
+<h2 id="writeup-method">Method</h2>
+<p>We call the policy <strong>MVR</strong> (measure, verify, repair). It replaces the starter, which issues one
+query for the initial program and one query per turn that returns either new code or "finish", with
+four mechanisms and an optional rehearsal phase. All of it lives in the single editable class and
+its module-level helpers.</p>
+<h3>Measure first</h3>
+<p>When the API offers a perception call that returns an object's pose, the first executed block does
+not move the robot at all. One model call lists, from the goal, the scene description and the
+initial image, the object descriptions to measure (at most 8) and the objects to grasp (at most 4).
+A generic probe then calls every zero-argument <code>get_*</code> function of the API, the pose function on
+each listed description and the grasp sampler on each graspable object, each inside <code>try/except</code>,
+and prints the results as labelled <code>PROBE</code> lines. The program the coder writes next is planned from
+these numbers rather than from a guess. When the API is low-level and has no such pose function,
+the coder itself is asked to write a short perception-only probe from the API docstrings, and the
+policy rejects it in favour of the generic probe if it contains the name of one of three motion functions.</p>
+<p>A policy that spends its first block on measurement scores nothing if the setting never offers a
+second block. We therefore detect, from the prompt alone, whether the loop is multi-turn, by looking
+for the phrasings that announce a follow-up turn; if none is found, the probe (when the API has the pose function) and a complete program are fused into one block.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="778"><code>        # If the setting gives no multi-turn decision loop (decide() is never called), a
+        # probe-only first block would do nothing: fall back to one complete block that
+        # probes (prints) and then attempts the whole task, re-measuring via the helpers.
+        all_text = (self.task_text + &quot; &quot; + _text_of([self.system_msg] if self.system_msg else [])).lower()
+        multiturn_hint = any(p in all_text for p in (
+            &quot;after this code executes&quot;, &quot;new observation of the environment&quot;,
+            &quot;chance to write new code&quot;, &quot;write new code to complete&quot;, &quot;regenerate&quot;,
+            &quot;console stdout and stderr&quot;, &quot;follow-up program&quot;, &quot;another program&quot;))</code></pre><figcaption>Detecting from the prompt whether a second block will ever be offered; without it, measurement and execution share one block. <span class="loc">custom_coding_policy.py, lines 778–785</span></figcaption></figure><p>The <code>PROBE</code> and <code>POSE</code> lines the probe and helpers print, and the position and extent lines the pose call prints, are parsed into a measurement ledger keyed by label. The policy also records the first value seen for each key, and the ledger is rendered as
+"initial <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0359em;">v</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> -> now <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0359em;">v</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>" whenever a value has changed, so later prompts see progress as numeric
+deltas rather than having to infer it from images.</p>
+<h3>Generate several, filter statically, judge once</h3>
+<p>Each program is drawn as <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span></span></span></span> candidates in parallel at temperatures taken from a fixed ladder,
+<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">0.25</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0.4</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0.55</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0.7</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0.85</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0.95</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">1.05</span></span></span></span>, with</p>
+<span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mop">max</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mord">1</span><span class="mpunct">,</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop">min</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="mpunct">,</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0502em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">rem</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord">3</span><span class="mclose">)</span><span class="mord"><span class="delimsizing size1">)</span></span><span class="mpunct">,</span></span></span></span></span>
+<p>where <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0502em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">rem</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> is the remaining call budget and the requested width <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span></span></span></span> is 5 for the first
+real program and 3 for recovery programs before turn 5, 2 after. Candidates are deduplicated after
+whitespace normalisation and checked statically, without executing anything. A candidate fails hard
+if it does not parse, if it names one of a short list of forbidden simulator-state identifiers, or if it calls a name that is neither a builtin, an API function parsed from the prompt, one of our
+helpers, an import nor something it defines itself. It is also marked failed if it matches, up to whitespace, the recorded executed code of a turn that wrote to stderr; since that recorded code carries the helper preamble, this duplicate check cannot in practice match a candidate.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="375"><code>    try:
+        tree = ast.parse(code)
+    except SyntaxError as e:
+        return False, [f&quot;SyntaxError line {e.lineno}: {e.msg}&quot;]
+    defined = set(_BUILTINS) | set(api_names) | set(_HELPER_NAMES)
+    called = set()
+    loaded = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            defined.add(node.name)
+        elif isinstance(node, ast.Import):
+            for a in node.names:
+                defined.add((a.asname or a.name).split(&quot;.&quot;)[0])
+        elif isinstance(node, ast.ImportFrom):
+            for a in node.names:
+                defined.add(a.asname or a.name)
+        elif isinstance(node, ast.Name):
+            if isinstance(node.ctx, ast.Store):
+                defined.add(node.id)
+            elif isinstance(node.ctx, ast.Load):
+                loaded.add(node.id)
+        elif isinstance(node, ast.arg):
+            defined.add(node.arg)
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            called.add(node.func.id)
+    unknown_calls = sorted(c for c in called if c not in defined)
+    if unknown_calls:
+        problems.append(&quot;calls undefined/non-API functions: &quot; + &quot;, &quot;.join(unknown_calls[:6]))
+        hard = False
+    unknown_loads = sorted(x for x in loaded if x not in defined and x not in called)
+    if unknown_loads:
+        problems.append(&quot;may use undefined names: &quot; + &quot;, &quot;.join(unknown_loads[:6]))
+    if not (called &amp; (set(api_names) | _HELPER_NAMES)):
+        problems.append(&quot;calls no robot API function&quot;)
+    return hard, problems</code></pre><figcaption>The static filter: an AST walk that collects what a candidate defines and calls, and rejects calls to names the API does not provide. <span class="loc">custom_coding_policy.py, lines 375–409</span></figcaption></figure><p>If no candidate survives and enough budget remains, one extra call repairs the first rejected
+candidate given its listed problems, which is cheaper than spending a block on code that will crash.
+Otherwise up to four candidates (the survivors, or, if none survived, the repaired candidate and the rejected ones) go to a judge call, when there are at least two and more than four calls remain; the judge is told what to look for, including correct extent
+arithmetic, re-measurement right before grasping or placing, approach heights for descents, a
+verification line after every subgoal, and no invented functions. The judge returns a JSON index;
+a malformed answer falls back to the first candidate. Before the first real program, a short JSON subgoal plan written from the probe's measurements (from the scene description when there is a single block) is placed in the prompt.</p>
+<h3>Verified helpers inside every block</h3>
+<p>Every executed block is prefixed with the same preamble of helper routines, which adapt to the API
+they find by name and signature (for instance, using an approach-height keyword if the motion
+function accepts one, and a two-step descent if it does not). The helpers are written not to raise; they print structured result lines, some of which feed the ledger. Because a retry inside a block costs no regeneration,
+the helpers carry their own verification and retries. A pick records the object's height <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.044em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.044em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>,
+grasps, lifts, re-measures, and counts as held when</p>
+<span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6891em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.044em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.044em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">after</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.044em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.044em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">0.04</span><span class="mpunct">,</span></span></span></span></span>
+<p>or, when <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.044em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.044em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> is unknown, when the object is within <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.08</span></span></span></span> of the raised gripper target. If the
+object cannot be measured after the lift, the pick is also counted as held. A failed attempt reopens
+the gripper and retries with the grasp target shifted by <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.012</span></span></span></span> in <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">x</span></span></span></span> or <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span></span></span></span>.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="239"><code>        _h_grip(False, arm)
+        up = target + _hnp.array([0.0, 0.0, float(lift)])
+        _h_goto(up, gquat, z_approach=0.0, arm=arm)
+        after, _, _ = _h_pose(name)
+        _held = False
+        if after is None:
+            print(&quot;PICK_RESULT&quot;, _h_lab(name), &quot;ok=True reason=pose_missing_after_lift attempt&quot;, att)
+            _held = True
+        elif base_z is not None and float(after[2]) &gt; base_z + 0.04:
+            print(&quot;PICK_RESULT&quot;, _h_lab(name), &quot;ok=True attempt&quot;, att)
+            _held = True
+        elif base_z is None and _h_dist(after, up) &lt; 0.08:
+            print(&quot;PICK_RESULT&quot;, _h_lab(name), &quot;ok=True reason=near_gripper attempt&quot;, att)
+            _held = True
+        if _held:
+            _H_STATE[&quot;grasp_quat&quot;] = gquat.copy()
+            _H_STATE[&quot;held&quot;] = name
+            if before is not None:
+                _H_STATE[&quot;offset&quot;] = (before - target).copy()
+                print(&quot;GRASP_OFFSET&quot;, _h_lab(name), _H_STATE[&quot;offset&quot;].round(4).tolist())
+            return True
+        print(&quot;PICK_RETRY&quot;, _h_lab(name), &quot;attempt&quot;, att, &quot;obj_z&quot;, round(float(after[2]), 4), &quot;base_z&quot;, base_z)
+        _h_grip(True, arm)
+    print(&quot;PICK_RESULT&quot;, _h_lab(name), &quot;ok=False&quot;)
+    return False</code></pre><figcaption>The pick helper verifies that the object actually rose and records the grasp offset that later placements correct for. <span class="loc">custom_coding_policy.py, lines 239–263</span></figcaption></figure><p>A successful pick also stores the offset <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">o</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">obj</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7167em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">grasp</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span> between the
+object's measured centre and the grasp target. Placing one object on top of another then works on
+the object's centre rather than the end-effector's: with measured target centre <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>, target height
+<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">h</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> and held-object height <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">h</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">o</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> (full extents, defaulting to <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.04</span></span></span></span> when unmeasurable), the
+desired centre and the commanded end-effector position are</p>
+<span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9331em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7387em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">⋆</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">t</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight">x</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">t</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight" style="margin-right:0.0359em;">y</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">t</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight" style="margin-right:0.044em;">z</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.1901em;vertical-align:-0.345em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8451em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">2</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mord"><span class="mord mathnormal">h</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8451em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">2</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mord"><span class="mord mathnormal">h</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">o</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord"><span class="delimsizing size1">)</span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">c</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.9331em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7387em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">⋆</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">o</span><span class="mpunct">,</span></span></span></span></span>
+<p>where the offset is subtracted only when one is stored for the object being placed.</p>
+<p>After release the held object is measured again and <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">e</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8831em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6887em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">⋆</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7167em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">obj</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span> is computed. If
+<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">∣</span><span class="mord"><span class="mord mathnormal">e</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">x</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord">∣</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.03</span></span></span></span> or <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0361em;vertical-align:-0.2861em;"></span><span class="mord">∣</span><span class="mord"><span class="mord mathnormal">e</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0359em;">y</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mord">∣</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.03</span></span></span></span>, the helper re-picks the object and places it once more at
+<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9463em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7519em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">⋆</span><span class="mord mtight">′</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.0361em;vertical-align:-0.2861em;"></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">e</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">x</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">e</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0359em;">y</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">o</span></span></span></span>, with <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9463em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7519em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">⋆</span><span class="mord mtight">′</span></span></span></span></span></span></span></span></span></span></span></span> recomputed from a fresh measurement of
+the target, so the measured error is fed forward into the second attempt.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="301"><code>    desired = _hnp.array([tp[0], tp[1], float(tp[2]) + tgt_h / 2.0 + held_h / 2.0])
+    cmd = desired.copy()
+    if _H_STATE.get(&quot;offset&quot;) is not None and _H_STATE.get(&quot;held&quot;) == held_name:
+        cmd = desired - _H_STATE[&quot;offset&quot;]  # EE target so the OBJECT center lands at desired
+        print(&quot;PLACE_CMD ee_target&quot;, cmd.round(4).tolist(), &quot;desired_center&quot;, desired.round(4).tolist())
+    if not _h_place(cmd, q, arm=arm):
+        return False
+    mp, _, _ = _h_pose(held_name) if held_name else (None, None, None)
+    if mp is None:
+        print(&quot;PLACE_VERIFY unknown (held object not measurable)&quot;)
+        return True
+    err = desired - mp
+    print(&quot;PLACE_VERIFY held_at&quot;, mp.round(4).tolist(), &quot;desired&quot;, desired.round(4).tolist(), &quot;err&quot;, err.round(4).tolist())
+    if abs(float(err[0])) &lt;= 0.03 and abs(float(err[1])) &lt;= 0.03:
+        return True
+    print(&quot;PLACE_CORRECT re-picking to correct xy error&quot;)
+    if not _h_pick(held_name, lift=0.15, retries=2, arm=arm):
+        return False
+    tp2, _, _ = _h_pose(target_name)
+    base = tp if tp2 is None else tp2
+    desired2 = _hnp.array([base[0], base[1], float(base[2]) + tgt_h / 2.0 + held_h / 2.0])
+    cmd2 = desired2 + _hnp.array([err[0], err[1], 0.0])
+    if _H_STATE.get(&quot;offset&quot;) is not None and _H_STATE.get(&quot;held&quot;) == held_name:
+        cmd2 = cmd2 - _H_STATE[&quot;offset&quot;]
+    ok = _h_place(cmd2, q, arm=arm)</code></pre><figcaption>Stacking from extents, correcting for the grasp offset, and one measured correction of the residual horizontal error. <span class="loc">custom_coding_policy.py, lines 301–325</span></figcaption></figure><p>The prompts that ask for programs also impose motion economy (the fewest motions that complete the
+task, no extra retry loops beyond the helpers'); the prompts for the first full program add a staged descent for any fitting or stacking in which both objects are re-measured at each stage, and a rule that verification lines print measured numbers, which the single-block prompt extends to never printing the program's own verdict.</p>
+<h3>Verify before finishing</h3>
+<p>After each executed block other than the probe, while blocks and calls remain, <code>decide</code> asks an independent verifier call whether the goal is fully
+achieved. It is shown the scene now, plus the initial scene and the scene before the last block whenever
+each differs from the current one, the measurement ledger with its initial-to-current deltas,
+the last block's verification lines and its error output, and it is told to ignore any "SUCCESS" or
+"DONE" the program printed and to judge only from images and raw coordinates. It returns a JSON
+verdict with a confidence <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">c</span></span></span></span>, the evidence, the remaining work and the main problem.</p>
+<p>Let <code>clean</code> mean the block wrote nothing to stderr and printed at least one outcome line (a <code>CHECK</code> line or a helper's result or failure line), and let <code>numeric_bad</code> mean some outcome line reported <code>ok=False</code> and none reported <code>ok=True</code>. The policy finishes
+when</p>
+<span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">done</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">∧</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.0044em;vertical-align:-0.31em;"></span><span class="mord">¬</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">numeric_bad</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">∧</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mord mathnormal">c</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.9</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">∨</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal">c</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.85</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">∧</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord text"><span class="mord">clean</span></span><span class="mclose">)</span><span class="mord"><span class="delimsizing size1">)</span></span><span class="mpunct">,</span></span></span></span></span>
+<p>and otherwise, if the verdict was "done" with consistent numbers but not confident enough and more
+than five calls remain,
+it asks for a second look at a higher temperature and finishes only if that look also says "done"
+with <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8879em;vertical-align:-0.136em;"></span><span class="mord"><span class="mord mathnormal">c</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7519em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.5</span></span></span></span>.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="929"><code>        # main / recovery turns: verify first
+        verdict = self._verify(feedback, llm)
+        self.last_verifier = verdict
+        numeric_bad = any(&quot;ok=False&quot; in o for o in outcomes) and not any(&quot;ok=True&quot; in o for o in outcomes)
+        if verdict.get(&quot;done&quot;) and not numeric_bad:
+            conf = float(verdict.get(&quot;confidence&quot;) or 0)
+            clean_block = not err_tail and len(outcomes) &gt; 0
+            if conf &gt;= 0.9 or (conf &gt;= 0.85 and clean_block):
+                return &quot;finish&quot;, None
+            if budget.remaining &gt; 5:
+                again = self._verify(feedback, llm, second=True)
+                if again.get(&quot;done&quot;) and float(again.get(&quot;confidence&quot;) or 0) &gt;= 0.5:
+                    return &quot;finish&quot;, None
+                verdict = again</code></pre><figcaption>The finish rule: a confident verdict, consistent numbers, or a second verifier that agrees. <span class="loc">custom_coding_policy.py, lines 929–942</span></figcaption></figure><p>If the policy does not finish, the verifier's diagnosis becomes the core of a recovery prompt,
+together with the plan, the ledger, a one-line history of the last six turns, the last block's code (with
+the helper preamble elided), its output tails and the object descriptions that perception has
+failed to find, which the coder is told not to reuse. The recovery program is generated through the
+same filter-and-judge path. A pace guard watches elapsed time within the trial: after 360 seconds it
+caps the candidate width at 2 and drops the judge, and after 600 seconds it generates a single
+candidate.</p>
+<h3>Rehearsal, when it is offered</h3>
+<p>The interface allows an optional <code>prepare</code> phase in which the policy may run practice trials before
+the scored ones. MVR uses it but does not depend on it: with no artifact, every mechanism above is
+unchanged. Practice trials run in parallel with an empty artifact until a target number of
+successes, a cap on trials or a deadline is reached. From the successful programs we keep the object descriptions that were passed
+to perception and helper calls, ranked by frequency; a model call distils failed and successful trials into at
+most 14 short lessons, under the instruction that every lesson must help complete the task and none
+may advise giving up; and a model call curates a library of at most 6 helper functions from the functions found in
+successful programs (recurring ones first), keeping only those whose string constants contain no object name and
+no colour word and which do not depend on our preamble. A second practice round, with the artifact
+in place, runs only if the first round's success rate is below 0.7.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="1193"><code>    def run(self):
+        task_text = self._task_text()
+        self._collect({}, self.ROUND1_TRIALS, self.ROUND1_SUCCESSES, self.COLLECT_DEADLINE, rnd=1)
+        names = self._known_names()
+        banned = set()
+        for n in names:
+            banned |= {w for w in re.findall(r&quot;[a-z]+&quot;, n.lower()) if len(w) &gt;= 3}
+        tips = self._synth_tips(task_text) if self.results and self.elapsed() &lt; self.HARD_RETURN - 300 else &quot;&quot;
+        library = self._synth_library(task_text, banned) if self.elapsed() &lt; self.HARD_RETURN - 240 else &quot;&quot;
+        artifact = {&quot;tips&quot;: tips, &quot;library&quot;: library, &quot;known_names&quot;: names,
+                    &quot;rehearsals&quot;: len(self.results),
+                    &quot;successes&quot;: sum(1 for r in self.results if r[&quot;success&quot;])}
+        # round 2 (practice WITH the artifact) only when round 1 says this setting is hard:
+        # easy settings keep the phase short; hard ones get the extra practice + evidence.
+        r1 = [r for r in self.results if r[&quot;round&quot;] == 1]
+        r1_rate = (sum(1 for r in r1 if r[&quot;success&quot;]) / len(r1)) if r1 else 0.0
+        if r1_rate &lt; 0.7 and self.elapsed() &lt; self.ROUND2_DEADLINE - 400 and not self.closed:
+            self._collect(artifact, self.ROUND2_TRIALS, 0, self.ROUND2_DEADLINE, rnd=2)</code></pre><figcaption>The rehearsal phase: practice, distil names, lessons and a generic skill library, and practise again only when the first round shows the setting is hard. <span class="loc">custom_coding_policy.py, lines 1193–1210</span></figcaption></figure><h2 id="writeup-results">Results</h2><div class="scroll"><table class="tbl perf"><thead><tr><th rowspan="2">Method</th><th colspan="1" title="RoboSuite CaP-Bench nut_assembly · perception tier · held-out scene variants · success">①</th><th colspan="1" title="RoboSuite CaP-Bench two_arm_lift · perception tier · held-out scene variants · success">②</th><th colspan="1" title="RoboSuite CaP-Bench two_arm_handover · perception tier · held-out scene variants · success">③</th></tr><tr><th>Success rate ↑</th><th>Success rate ↑</th><th>Success rate ↑</th></tr></thead><tbody><tr class="ag"><th><span class="dot above" style="--c:#0251A4" title="Muse Wonder Full"></span>Muse Wonder Full</th><td>0.100</td><td>0.100</td><td>0.020</td></tr><tr class="rf"><th>CaP-X, single-shot</th><td>0.020</td><td>0.120</td><td>0.160</td></tr><tr class="rf"><th>Multi-turn text feedback</th><td>0</td><td>0.080</td><td>0.040</td></tr><tr class="rf"><th>CaP-X, visual differencing</th><td>0</td><td>0.100</td><td>0.120</td></tr><tr class="rf"><th>CaP-X, parallel synthesis</th><td>0</td><td>0.160</td><td>0.320</td></tr><tr class="rf"><th>Code-as-Monitor</th><td>0</td><td>0.040</td><td>0</td></tr><tr class="rf"><th>GaP</th><td>0</td><td>0.020</td><td>0</td></tr><tr class="rf"><th>ASPIRE</th><td>0.120</td><td>0.560</td><td>0.600</td></tr><tr class="rf"><th>CaP-X, skill library</th><td>0.060</td><td>0.140</td><td>0</td></tr></tbody></table></div><ol class="settings key"><li><b>①</b> RoboSuite CaP-Bench nut_assembly · perception tier · held-out scene variants · success</li><li><b>②</b> RoboSuite CaP-Bench two_arm_lift · perception tier · held-out scene variants · success</li><li><b>③</b> RoboSuite CaP-Bench two_arm_handover · perception tier · held-out scene variants · success</li></ol><p>On NutAssembly MVR reaches a success rate of 0.100, against
+0.120 for the strongest published baseline, ASPIRE [<a href="#ref-5">5</a>]. Every
+other published baseline is below it there: the multi-turn text starter is at
+0.000, the skill library at 0.060 and the
+single-shot program at 0.020.</p>
+<p>On TwoArmLift MVR reaches 0.100. That is above the starter
+(0.080), Code-as-Monitor and Graph-as-Policy, level with the
+visual-differencing baseline (0.100), and below four baselines: the
+single-shot program (0.120), the skill library
+(0.140), parallel candidates with synthesis
+(0.160) and, far ahead, ASPIRE [<a href="#ref-5">5</a>] at
+0.560.</p>
+<p>On Handover MVR fails almost completely, at 0.020. That is below
+every published baseline except the three that score zero there: below the starter it replaced
+(0.040), the single-shot program (0.160),
+the visual-differencing baseline (0.120), parallel candidates with
+synthesis (0.320) and, far ahead, ASPIRE [<a href="#ref-5">5</a>] at
+0.600.</p>
+<p>Taken together, MVR improves on the starter on NutAssembly and TwoArmLift and is worse than it on
+Handover. Our additions of candidate selection, verification and recovery do not close the gap to
+the evolutionary fix loop, which leads on every setting. Our per-setting means do not explain why
+Handover goes worse. One property of our design is that the first block of a multi-turn trial
+only measures, so MVR has one fewer motion block than the starter, while the single-shot baseline
+does well on Handover with no feedback at all; we have not tested whether these are related.</p>
+<h2 id="writeup-process">How we got here</h2>
+<p>We began by reading the interface and the baselines, and settled on a few facts that shaped
+everything else. Each completion becomes exactly one executed block; the interpreter's globals
+persist across the blocks of a trial; the perception pose call prints its result to the console by
+itself; and executed blocks are scarce while model calls are plentiful (simulator steps and wall-clock time later proved binding too). Our first version already had the four mechanisms (probe, filtered
+ensemble with a judge, verified helpers, verifier before finish), and the rehearsal phase was
+written while the first sweep ran. Our notes record the motivation: the helper preamble is a synthesised abstraction layer for the coder, test-time compute should be spent per block, and rehearsal
+should supply names, lessons and skills while the scored trials keep adapting to each scene
+through the probe-verify-repair loop.</p>
+<ul>
+<li><strong>The starter's failures shaped the helpers.</strong> On the first development task we tried, the
+starter succeeded in 3 of 4 trials by our own count, and its failure showed three faults at once:
+no lift after the grasp, coordinates hard-coded from a stale guess, and a grasp orientation that
+was discarded before placing. Grasp-offset bookkeeping in the helpers came from that trace. Our first version then succeeded in 8 of 8 trials on that task, using between 10 and
+17 model calls per trial, which is what convinced us that calls could be spent more freely.</li>
+<li><strong>Recovery motions exhausted the simulator.</strong> On a harder development task, failed trials spent
+the simulator's step allowance on recovery motions. We added the motion-economy rules to every
+program prompt, and the next version, which also carried other changes, went from 2 of 4 to 3 of 4
+successes there while using
+fewer blocks per trial on average (4.5 against 7, as we measured it). Over later runs the same
+task fluctuated between 2 and 3 of 4; on it, the visual-differencing baseline reached 2 of 4 and
+the candidate-synthesis baseline 3 of 4 in about the same time, so locally we were level with the
+latter rather than ahead of it.</li>
+<li><strong>Slow turns timed trials out.</strong> Some development trials hit the per-trial time limit. We cut
+per-turn latency (fewer recovery candidates, a smaller judge listing, the helper preamble elided
+from prompts) and added the pace guard.</li>
+<li><strong>The verifier was wrong in both directions.</strong> On one task it accepted finishes that had not
+succeeded, because it believed the program's own success messages; the instruction to distrust
+them, and the rule that verification lines print numbers rather than verdicts, came from that.
+Elsewhere it refused to finish in a state that had already succeeded because it misjudged an
+object's height from the image, and a rule in its prompt about held objects backfired; we reworded
+the rule and made the ledger's initial-to-current deltas the primary evidence.</li>
+<li><strong>We loosened the finish rule and then tightened it again.</strong> An intermediate version finished at
+<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7719em;vertical-align:-0.136em;"></span><span class="mord mathnormal">c</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.75</span></span></span></span> on a clean block, and let a second look veto a finish only if it was confident the
+goal was not met. In our development runs that version ended one trial early on a state that was
+not yet a success, so the final rule requires <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7719em;vertical-align:-0.136em;"></span><span class="mord mathnormal">c</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.85</span></span></span></span> on a clean block, and a second look
+must itself say "done". With it, the first development task again succeeded in 4 of 4 trials.</li>
+<li><strong>Rehearsal lessons once advised giving up.</strong> One distilled lesson told the coder to stop early;
+the rule that every lesson must help complete the task, and the 0.7 threshold for a second round,
+were added after that.</li>
+<li><strong>Two late checks found whole modes that scored zero.</strong> When we ran a setting without a
+multi-turn prompt, the probe-only first block meant the policy never moved the robot, and it
+scored zero; the prompt-phrase detection fixes that. Reduced, low-level APIs lacked the pose and motion functions most of our helpers rely on, so the helper documentation misled the coder; we added capability
+detection, the model-written probe and separate guidance. On a reduced-API development task with
+a single turn this took us from 0 of 4 to 1 of 2 successes.</li>
+</ul>
+<p>The development figures in this section are the agent's own counts over a handful of trials each,
+as reported in its trace. With so few trials, differences of one success are within noise, which
+the agent itself noted.</p>
+<h2 id="writeup-limitations">Limitations</h2>
+<ul>
+<li><strong>Handover is a regression.</strong> MVR is below the starter it replaced on Handover, and far below
+the strongest baselines. We cannot tell from our results which mechanism is responsible; the
+measurement-only first block, which leaves one fewer block for motion, is one candidate, and the
+verifier's finish decisions are another.</li>
+<li><strong>Far behind the leading baseline on two settings.</strong> On TwoArmLift and Handover, ASPIRE's fix
+loop with evolutionary search [<a href="#ref-5">5</a>] is several times ahead. Our measured gains over the
+starter on NutAssembly and TwoArmLift are small in absolute terms.</li>
+<li><strong>Many interacting heuristics, tuned on few trials.</strong> The verifier thresholds, candidate widths,
+pace-guard times, helper tolerances and rehearsal threshold were each set or adjusted after runs of a handful of trials, on the same few development tasks, and several were revised more than once.
+Repeated adjustment against a small evaluation set is exactly the regime in which apparent gains
+fail to generalise [<a href="#ref-6">6</a>].</li>
+<li><strong>A model judging a model.</strong> The judge and the verifier are calls to the same frozen coder. We
+reduce the risk by feeding the verifier raw measurements and telling it to ignore the program's
+claims, but a confident wrong verdict still ends a trial, and a stubborn one burns blocks.</li>
+<li><strong>Heuristic gates in the helpers.</strong> A pick counts as held when the object cannot be measured after
+the lift, and the multi-turn detection depends on a fixed list of prompt phrasings; both can be
+wrong in ways the policy will not notice.</li>
+<li><strong>The rehearsal phase was barely exercised.</strong> It was run end to end on one development task in the
+trace, where it produced names and lessons but no library, and a comparison there, which also changed
+other parts of the policy, showed no gain (2 of 4 successes with its artifact against 3 of 4
+without, by the agent's count). We have no measurement of what it adds on the scored settings.</li>
+</ul><h2 id="references">References</h2><ol class="refs"><li id="ref-1">Letian Fu, Justin Yu, Karim El-Refai et al. (2026). <a href="https://arxiv.org/abs/2603.22435" rel="noopener">CaP-X: A Framework for Benchmarking and Improving Coding Agents for Robot Manipulation</a>. ICML.</li><li id="ref-2">Jie Huang, Xinyun Chen, Swaroop Mishra et al. (2024). <a href="https://arxiv.org/abs/2310.01798" rel="noopener">Large Language Models Cannot Self-Correct Reasoning Yet</a>. ICLR.</li><li id="ref-3">Enshen Zhou, Qi Su, Cheng Chi et al. (2025). <a href="https://arxiv.org/abs/2412.04455" rel="noopener">Code-as-Monitor: Constraint-aware Visual Programming for Reactive and Proactive Robotic Failure Detection</a>. CVPR.</li><li id="ref-4">Kaiyuan Chen, Shuangyu Xie, Letian Fu et al. (2026). <a href="https://arxiv.org/abs/2607.05369" rel="noopener">GaP: A Graph-as-Policy Multi-Agent Self-Learning Harness For Variational Automation Tasks</a>. CoRL.</li><li id="ref-5">Runyu Lu, Yubo Wu, Ethan Kou et al. (2026). <a href="https://arxiv.org/abs/2607.00272" rel="noopener">ASPIRE: Agentic /Skills Discovery for Robotics</a>.</li><li id="ref-6">Cynthia Dwork, Vitaly Feldman, Moritz Hardt et al. (2014). <a href="https://arxiv.org/abs/1411.2664" rel="noopener">Preserving Statistical Validity in Adaptive Data Analysis</a>.</li></ol></article>
+<section id="session" class="sec"><h2>The session</h2><p class="lede">The run from the model's first output, drawn as Muse Code shows a conversation: 257 steps.</p><div class="sess teaser" data-skin="muse" data-src="session/head.json" data-model="Muse Wonder Full" data-limit="6"><div class="tty"><noscript>The session is drawn by a script.</noscript></div></div><a class="more sess-open" href="session/">Open the session</a></section>
+<section id="code" class="sec"><h2>The submitted code</h2><p class="lede">What the agent left in the editable region when its session ended, as it was evaluated.</p><div class="filebox"><p class="fname"><code>cap-x/capx/policy/custom_coding_policy.py</code><span>the changes against the starter, inside the editable region</span></p><div class="codebox auto" data-code="code.json" data-file="0" data-mode="diff"><button type="button" class="open">Open the code</button></div></div></section>
+<nav class="pager one"><a href="../#agents"><span>Back to the task</span>Code-as-Policies</a></nav>
+</div>
+</main>
+<footer class="foot"><div class="wrap">
+<p class="mark">FantasticML</p>
+<p>Fantastic ML Discoveries and Where to Find Them.</p>
+<p class="small"><a href="../../../tasks/">Tasks</a> · <a href="../../../leaderboard/">Leaderboard</a> · <a href="../../../about/">About</a> · <a href="https://arxiv.org/abs/2612.03329" rel="noopener">arXiv</a> · <a href="https://www.alphaxiv.org/abs/2612.03329" rel="noopener">alphaXiv</a> · <a href="https://github.com/imbernoulli/fantastic-ml" rel="noopener">GitHub</a></p>
+</div></footer>
+<script src="../../../static/js/site.js?v=4d585d9461" defer></script>
+<script src="../../../static/js/session.js?v=c82096b883" defer></script>
+</body>
+</html>

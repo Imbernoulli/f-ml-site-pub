@@ -1,0 +1,1 @@
+{"path": "mergekit/mergekit/_data/chat_templates/chatml.jinja", "language": "text", "ranges": [], "whole": false, "open": null, "code": "{% for message in messages %}{{'<|im_start|>' + message['role'] + '\\n' + message['content'] + '<|im_end|>' + '\\n'}}{% endfor %}\n{% if add_generation_prompt %}{{ '<|im_start|>assistant\\n' }}{% endif %}\n"}

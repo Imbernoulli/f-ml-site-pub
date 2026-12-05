@@ -1,0 +1,1 @@
+{"path": "mopd-router/verl/tests/special_standalone/README.md", "language": "text", "ranges": [], "whole": false, "open": null, "code": "The standalone test folder is reserved for tests that require dedicated environment (e.g. memory stress tests)\n"}

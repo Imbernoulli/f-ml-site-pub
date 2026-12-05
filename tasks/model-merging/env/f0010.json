@@ -1,0 +1,1 @@
+{"path": "mergekit/examples/orcamini-platy-44layer.yml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "slices:\n  - sources:\n    - model: psmathur/orca_mini_v3_13b\n      layer_range: [0, 24]\n  - sources:\n    - model: garage-bAInd/Platypus2-13B\n      layer_range: [20, 40]\nmerge_method: passthrough\ndtype: float16\n"}

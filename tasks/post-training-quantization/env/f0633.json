@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/llmcompressor/transformers/compression/decompression_configs/fp8_dynamic.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "cadence: \"commit\"\ntest_type: \"regression\"\ncompressed_model_stub: \"nm-testing/tinyllama-fp8-dynamic-compressed\""}

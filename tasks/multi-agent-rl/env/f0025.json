@@ -1,0 +1,1 @@
+{"path": "Mava/mava/configs/default/rec_ippo_sebulba.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "defaults:\n  - logger: logger\n  - arch: sebulba\n  - system: ppo/rec_ippo\n  - network: rnn  # [mlp, continuous_mlp, cnn]\n  - env: rware_gym  # [rware_gym, lbf_gym, smaclite_gym]\n  - _self_\n\nhydra:\n  searchpath:\n    - file://mava/configs\n"}

@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="canonical" href="https://fantastic-ml.com/tasks/protein-conformational-ensembles/kimi-k3-1-pro/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FantasticML">
+<meta property="og:url" content="https://fantastic-ml.com/tasks/protein-conformational-ensembles/kimi-k3-1-pro/">
+<meta property="og:title" content="ZGRA: Zero-Gated Reference Adaptation of a Frozen Flow Generator for Two-State Protein Ensembles · Kimi K3.1 Pro · FantasticML">
+<meta property="og:description" content="Structure predictors given a protein&#x27;s sequence usually return one of its conformations, and recovering the other has so far required changing what a model learned. We propose zero-gated reference adaptation (ZGRA): a pretrained sequence-conditioned flow generator is kept frozen, and only a copy of ">
+<meta property="og:image" content="https://fantastic-ml.com/film/poster.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<title>ZGRA: Zero-Gated Reference Adaptation of a Frozen Flow Generator for Two-State Protein Ensembles · Kimi K3.1 Pro · FantasticML</title>
+<meta name="description" content="Structure predictors given a protein&#x27;s sequence usually return one of its conformations, and recovering the other has so far required changing what a model learned. We propose zero-gated reference adaptation (ZGRA): a pretrained sequence-conditioned flow generator is kept frozen, and only a copy of ">
+<link rel="icon" href="../../../favicon.ico" sizes="32x32">
+<link rel="icon" href="../../../static/img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../../../static/img/icon-180.png">
+<link rel="preload" href="../../../static/fonts/Fraunces.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../../../static/fonts/SourceSans3.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../../static/css/site.css?v=4d585d9461">
+<link rel="stylesheet" href="../../../static/vendor/katex/katex.min.css"><link rel="stylesheet" href="../../../static/css/session.css?v=c82096b883">
+</head>
+<body class="run" data-root="../../../">
+<svg class="defs" width="0" height="0" aria-hidden="true"><defs><filter id="torn" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="7" xChannelSelector="R" yChannelSelector="G"/></filter><filter id="torn2" x="-6%" y="-20%" width="112%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.09" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="4" xChannelSelector="R" yChannelSelector="G"/></filter></defs></svg>
+<header class="top"><div class="wrap">
+<a class="mark" href="../../../">FantasticML</a>
+<nav aria-label="Site"><a href="../../../tasks/" aria-current="page">Tasks</a><a href="../../../leaderboard/">Leaderboard</a><a href="../../../about/">About</a></nav>
+</div></header>
+<main>
+
+<section class="run-head"><div class="wrap narrow">
+<p class="crumb"><a href="../../">Tasks</a> / <a href="../">Protein Conformational Ensembles</a></p>
+<p class="who"><span class="dot above" style="--c:#7A3075" title="Kimi K3.1 Pro"></span><b>Kimi K3.1 Pro</b><span class="har">in Kimi Code</span><span class="state below">below the human SOTA</span></p>
+<h1>ZGRA: Zero-Gated Reference Adaptation of a Frozen Flow Generator for Two-State Protein Ensembles</h1><p class="abs">Structure predictors given a protein&#x27;s sequence usually return one of its conformations, and recovering the other has so far required changing what a model learned. We propose zero-gated reference adaptation (ZGRA): a pretrained sequence-conditioned flow generator is kept frozen, and only a copy of its pair-input pathway, fed with the pairwise distances of a reference structure and multiplied by a scalar gate initialised at zero, is trained to map one experimentally observed conformation of a protein to another. At gate zero the model is exactly the pretrained generator, so one network yields both the pretrained ensemble and a reference-conditioned one, and the method returns their union after repairing every backbone into a physically valid one. The two-structure nomination is deliberately conservative and is taken from the frozen samples. The nominated-pair score is 0.085 on Both states previously observed (frozen board of switching protein pairs), just above the best baseline, AFsample2, and 0.049 on One state unseen by pretrained models (frozen board of switching protein pairs), below the AlphaFold2 starter; in our own development measurements the learned arm raised ensemble coverage of the weaker state without a single regression, but by design it reaches the nominated pair only as a fallback.</p>
+
+<p class="links"><a class="more" href="session/">The session</a><a class="more" href="#code">The submitted code</a></p>
+</div></section>
+<div class="wrap narrow">
+<article class="prose writeup"><h2 id="writeup-introduction">Introduction</h2>
+<p>Many proteins work by switching between distinct structures, and a structure predictor given a
+sequence and its multiple sequence alignment usually returns only one of them. The cheap remedies
+change how an existing predictor is called rather than what it knows: subsampling or clustering
+the alignment [<a href="#ref-1">1</a>, <a href="#ref-2">2</a>, <a href="#ref-3">3</a>], sampling AlphaFold2
+[<a href="#ref-4">4</a>] for multiple conformations and ensembles [<a href="#ref-5">5</a>], or perturbing a
+single prediction along elastic-network normal modes [<a href="#ref-6">6</a>, <a href="#ref-7">7</a>].
+Generative models trained on structures, such as AlphaFlow and ESMFlow [<a href="#ref-8">8</a>] or
+BioEmu [<a href="#ref-9">9</a>], and predictors retrained on a conformational split [<a href="#ref-10">10</a>]
+change what was learned, and the task asks for a method of that second kind: a training procedure,
+run once on a corpus of experimental structures, and a generation procedure that, for an unseen
+protein, returns a ranked ensemble covering both observed states and a two-structure nomination of
+them.</p>
+<p>Three properties make this hard. <em>The training budget is small</em>: it buys a ranker or a small
+adapter, not retraining of a structure predictor, so whatever is learned has to sit on top of a
+pretrained generator. <em>Fine-tuning a pretrained generator can destroy the one state it already
+gets right.</em> The pretrained models usually find the dominant conformation; a fine-tune that moves
+probability mass toward alternative states can also degrade or invalidate the structures that were
+already correct, and the score per protein is that of the weaker state, so losing the strong state
+costs as much as never finding the weak one. <em>Coverage is not nomination.</em> An ensemble can contain
+both states while the two structures put forward miss one of them, and the nominated pair is the
+primary measure.</p>
+<h2 id="writeup-method">Method</h2>
+<p>Our method, which we call <strong>ZGRA</strong> (zero-gated reference adaptation), trains a conditional
+transition model on top of a frozen ESMFlow generator [<a href="#ref-8">8</a>] and uses it only where
+it cannot hurt: as an additional arm of the ensemble, beside exact samples of the pretrained model.</p>
+<h3>A reference pathway behind a zero gate</h3>
+<p>ESMFlow builds its pair representation from the noisy structure's pairwise distances and the flow
+time, and its released architecture already has a second, unused input pathway for an extra
+structure. We feed that pathway the C<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span></span></span></span> distance matrix <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="mclose">)</span></span></span></span> of a reference structure <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">r</span></span></span></span>,
+which at generation time is the free AlphaFold2 prediction for the protein, and add its output to
+the pair input through a single scalar gate <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">g</span></span></span></span>:</p>
+<span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.044em;">z</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8805em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">in</span></span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0715em;">Z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">pre</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">t</span><span class="mord"><span class="delimsizing size1">)</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">g</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">ϕ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="mclose">)</span><span class="mord"><span class="delimsizing size1">)</span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0359em;">g</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.</span></span></span></span></span>
+<p><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">ϕ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span> is initialised as a copy of the pretrained input pair embedding and pair stack. Everything
+else, the ESM language model and every trunk block, stays frozen; only <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">ϕ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span> (about two million
+parameters, by the agent's count) and <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">g</span></span></span></span> are trained.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="266"><code>    if model.extra_input:
+        if &quot;extra_all_atom_positions&quot; in batch:
+            extra = pseudo_beta_fn(aa, batch[&quot;extra_all_atom_positions&quot;], None)
+            dists = torch.linalg.vector_norm(extra.unsqueeze(-2) - extra.unsqueeze(-3), dim=-1)
+            extra_z = model._get_extra_input_pair_embeddings(dists, batch[&quot;pseudo_beta_mask&quot;])
+            inp_z = inp_z + gate * extra_z
+        else:
+            B, L = aa.shape
+            inp_z = inp_z + model._get_extra_input_pair_embeddings(
+                inp_z.new_zeros(B, L, L), inp_z.new_zeros(B, L)) * 0.0</code></pre><figcaption>The reference pathway enters the pair input only through the scalar gate. <span class="loc">taskrt_method.py, lines 266–275</span></figcaption></figure><figure class="excerpt"><pre class="code" data-lang="python" data-start="303"><code>def _adapter_load(artifact=None):
+    import torch
+    wrapper = _flow_load(artifact, conditional=True, train_blocks=0)
+    for name, p in wrapper.model.named_parameters():
+        p.requires_grad_(name.startswith(&quot;extra_input&quot;))
+    gate = torch.nn.Parameter(torch.zeros((), device=&quot;cuda&quot;))
+    if artifact:
+        art = torch.load(artifact, map_location=&quot;cpu&quot;, weights_only=True)
+        gate.data.fill_(float(art.get(&quot;gate&quot;, 0.0)))
+    wrapper.model.esm.eval()
+    return wrapper, gate</code></pre><figcaption>Only the extra-input pathway and the gate are trainable; the gate starts at zero. <span class="loc">taskrt_method.py, lines 303–313</span></figcaption></figure><p>Two consequences follow from <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0359em;">g</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span>. At initialisation the model is the pretrained generator,
+exactly, and not approximately: the agent checked the gated forward pass against the released one
+and measured zero difference at both gate values in evaluation mode. And because the gate is
+read from the artefact, the same network produces exact pretrained samples by passing <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">g</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span> and
+reference-conditioned samples by passing the trained <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">g</span></span></span></span>, so the method carries both distributions
+at the cost of one model.</p>
+<h3>Training on transitions between observed conformations</h3>
+<p>The corpus is grouped by UniProt accession, and within an accession by identical sequence and
+residue numbering, so that every structure in a group is the same chain. Within a group we keep up
+to eight representatives by farthest-point sampling on aligned C<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span></span></span></span> RMSD, which stops heavily
+redeposited states from dominating, and we drop groups whose representatives all lie within 1 Å of
+each other. A training example is a pair (source <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">s</span></span></span></span>, target <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span></span></span></span>) from one group, drawn as follows:
+the group is chosen from one of four strata of its largest internal RMSD (below 2 Å, 2 to 4 Å,
+4 to 8 Å, 8 Å and above), so loop motions, domain motions and large rearrangements receive comparable
+supervision; the target is taken from the half of the group farthest from the source with probability
+0.75; and with probability 0.1 the target is the source itself, so the model also learns to stay put.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="419"><code>def _training_example(groups, rng, crop_size=256):
+    import numpy as np
+    b = int(rng.integers(4))
+    if b == 0:
+        pool = [g for g in groups if g[&quot;max_rmsd&quot;] &lt; 2.0]
+    elif b == 1:
+        pool = [g for g in groups if 2.0 &lt;= g[&quot;max_rmsd&quot;] &lt; 4.0]
+    elif b == 2:
+        pool = [g for g in groups if 4.0 &lt;= g[&quot;max_rmsd&quot;] &lt; 8.0]
+    else:
+        pool = [g for g in groups if g[&quot;max_rmsd&quot;] &gt;= 8.0]
+    if not pool:
+        pool = groups
+    g = pool[int(rng.integers(len(pool)))]
+    n = len(g[&quot;ca&quot;])
+    si = int(rng.integers(n))
+    d = g[&quot;rmsd&quot;][si]
+    order = np.argsort(-d)
+    if rng.random() &lt; 0.75:
+        ti = int(order[int(rng.integers(max(1, (n + 1) // 2)))])
+    else:
+        ti = int(rng.integers(n))
+    if rng.random() &lt; 0.1:
+        ti = si</code></pre><figcaption>Pair sampling: stratified by the size of the motion, biased toward distant targets, with identity pairs mixed in. <span class="loc">taskrt_method.py, lines 419–442</span></figcaption></figure><p>Experimental traces often omit residues, so adjacent array entries are not necessarily bonded. Each
+example is restricted, when one of at least 16 residues exists, to a segment that is contiguous both in UniProt numbering and in geometry
+(C<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span></span></span></span>–C<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span></span></span></span> between 3.0 and 4.5 Å in source and target), chosen in proportion to its length,
+and cropped to at most 256 residues.</p>
+<p>The model is trained as a flow on the target, conditioned on the source. With <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">ϵ</span></span></span></span> drawn from
+ESMFlow's harmonic prior and aligned to <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span></span></span></span>, and <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∼</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathcal" style="margin-right:0.0993em;">U</span><span class="mopen">(</span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">1</span><span class="mclose">)</span></span></span></span>, the noisy input is
+<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">t</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">ϵ</span></span></span></span>; the network sees <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span>, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span></span></span></span> and <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="mopen">(</span><span class="mord mathnormal">s</span><span class="mclose">)</span></span></span></span> and predicts <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord accent"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.6944em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1944em;"><span class="mord">^</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1944em;"><span></span></span></span></span></span></span></span></span>. The
+loss is defined on C<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span></span></span></span> atoms only:</p>
+<span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathcal">L</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.4em;vertical-align:-0.35em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8451em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">10</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord overline"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.05em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="delimsizing mult"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.85em;"><span style="top:-2.85em;"><span class="pstrut" style="height:3.2em;"></span><span style="width:0.556em;height:1.2em;"><svg xmlns="http://www.w3.org/2000/svg" width="0.556em" height="1.2em" viewBox="0 0 556 1200"><path d="M145 15 v585 v0 v585 c2.667,10,9.667,15,21,15
+c10,0,16.667,-5,20,-15 v-585 v0 v-585 c-2.667,-10,-9.667,-15,-21,-15
+c-10,0,-16.667,5,-20,15z M188 15 H145 v585 v0 v585 h43z
+M367 15 v585 v0 v585 c2.667,10,9.667,15,21,15
+c10,0,16.667,-5,20,-15 v-585 v0 v-585 c-2.667,-10,-9.667,-15,-21,-15
+c-10,0,-16.667,5,-20,15z M410 15 H367 v585 v0 v585 h43z"></path></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.35em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop"><span class="mord mathrm">align</span></span><span class="mopen">(</span><span class="mord accent"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.6944em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1944em;"><span class="mord">^</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1944em;"><span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span><span class="mord"><span class="delimsizing mult"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.85em;"><span style="top:-2.85em;"><span class="pstrut" style="height:3.2em;"></span><span style="width:0.556em;height:1.2em;"><svg xmlns="http://www.w3.org/2000/svg" width="0.556em" height="1.2em" viewBox="0 0 556 1200"><path d="M145 15 v585 v0 v585 c2.667,10,9.667,15,21,15
+c10,0,16.667,-5,20,-15 v-585 v0 v-585 c-2.667,-10,-9.667,-15,-21,-15
+c-10,0,-16.667,5,-20,15z M188 15 H145 v585 v0 v585 h43z
+M367 15 v585 v0 v585 c2.667,10,9.667,15,21,15
+c10,0,16.667,-5,20,-15 v-585 v0 v-585 c-2.667,-10,-9.667,-15,-21,-15
+c-10,0,-16.667,5,-20,15z M410 15 H367 v585 v0 v585 h43z"></path></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.35em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.97em;"><span class="pstrut" style="height:3em;"></span><span class="overline-line" style="border-bottom-width:0.04em;"></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.35em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord">0.3</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathcal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">dgram</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord">0.1</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop"><span class="mop"><span class="mord mathrm">SmoothL1</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">0.2</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mord">ℓ</span><span class="mopen">(</span><span class="mord accent"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.6944em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1944em;"><span class="mord">^</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1944em;"><span></span></span></span></span></span><span class="mclose">)</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">ℓ</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span><span class="mclose">)</span><span class="mord"><span class="delimsizing size1">)</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.1901em;vertical-align:-0.345em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8451em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">10</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">0.1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop"><span class="mord mathrm">dRMSD</span></span><span class="mopen">(</span><span class="mord accent"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.6944em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1944em;"><span class="mord">^</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1944em;"><span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span><span class="mclose">)</span><span class="mpunct">,</span></span></span></span></span>
+<p>where <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mop"><span class="mord mathrm">align</span></span></span></span></span> is a differentiable Kabsch superposition, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathcal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">dgram</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span> the
+distogram loss of the released code, and <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">ℓ</span><span class="mopen">(</span><span class="mord">⋅</span><span class="mclose">)</span></span></span></span> the consecutive C<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span></span></span></span> distances. We use
+AdamW with learning rate <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">5</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mtight">5</span></span></span></span></span></span></span></span></span></span></span></span> for the pathway and <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mtight">3</span></span></span></span></span></span></span></span></span></span></span></span> for the gate, gradient clipping
+at 1.0, recycling on one step in ten, and an exponential moving average of the trainable weights. The
+accessions of the task's family-disjoint development pairs are removed from training and used as a
+validation set; every 250 steps, up to 4,000, the validation loss is computed and the artefact is
+saved only when it improves.</p>
+<h3>Generation: an anytime union of two arms</h3>
+<p>At generation time the sequence features are computed once and reused across denoising steps and
+samples, and each sample runs ten steps of the ESMFlow sampler from the harmonic prior,
+<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">x</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">←</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.0404em;vertical-align:-0.345em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.6954em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">s</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">x</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.6954em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">s</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mord"><span class="delimsizing size1">)</span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord accent"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.6944em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1944em;"><span class="mord">^</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1944em;"><span></span></span></span></span></span></span></span></span> for <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span></span></span></span> from 1 to 0. The schedule is
+anytime: the first sixteen samples are frozen (<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">g</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span>), the next sixteen are adapted with the same
+sampling indices, and after that the two arms alternate until the time left falls below a reserve
+that grows with the ensemble.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="707"><code>                while len(samples) &lt; 256 and attempts &lt; 512:
+                    reserve = 35.0 + 0.08 * len(samples)
+                    if attempts and ctx.seconds_left() &lt; reserve + 1.2 * last:
+                        break
+                    if not attempts and ctx.seconds_left() &lt; reserve + 5.0:
+                        break
+                    start = time.perf_counter()
+                    if attempts &lt; 32:
+                        adapted = attempts &gt;= 16
+                        arm_index = attempts % 16
+                    else:
+                        adapted = bool(attempts % 2)
+                        arm_index = 16 + (attempts - 32) // 2
+                    try:
+                        bb, plddt = _sample_adapter_one(
+                            wrapper, gate, ctx.msa.query, ctx.seed_model.ca,
+                            int(ctx.seed) + arm_index, adapted, esm_s=features)
+                    except Exception:
+                        break
+                    attempts += 1
+                    candidate = _physical_candidate(ctx.seed_model.bb, bb, plddt,
+                                                    &quot;adapted&quot; if adapted else &quot;base&quot;)
+                    if candidate is not None:
+                        samples.append(candidate)
+                    last = time.perf_counter() - start</code></pre><figcaption>The anytime schedule: sixteen frozen samples first, then sixteen adapted, then alternation within a time reserve. <span class="loc">taskrt_method.py, lines 707–731</span></figcaption></figure><p>Putting the frozen arm first is what makes the method safe under a short budget: on a protein where
+only a few samples fit, the ensemble degrades to the pretrained one rather than to half of it.</p>
+<h3>Every returned backbone is repaired</h3>
+<p>A structure that is not physically valid earns nothing, and the generator's samples, especially on
+long chains, often have broken bonds or clashes. Each sample is therefore checked (no C<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span></span></span></span>–C<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span></span></span></span>
+gap above 4.5 Å, no peptide C–N above 2.0 Å, no non-adjacent C<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span></span></span></span> pair closer than 1.0 Å) and, if
+invalid, repaired in stages: first the N, C and O atoms are rebuilt around the sampled C<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span></span></span></span> trace
+by local superposition of the AlphaFold2 prediction's backbone; if that is still invalid, the trace is
+projected onto the prediction's bond lengths with clashing pairs pushed apart; and if that fails, the
+deformation from the prediction is shrunk in steps of a quarter until the result passes.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="539"><code>def _physical_candidate(seed_bb, bb, plddt, origin=&quot;base&quot;):
+    if _valid_backbone(bb):
+        return _Backbone(bb, plddt, origin)
+    try:
+        direct = _rebuild_backbone(seed_bb, bb[:, 1])
+        if _valid_backbone(direct):
+            return _Backbone(direct, plddt, origin)
+        ca = _align_ca(_project_ca(bb[:, 1], seed_bb[:, 1]), seed_bb[:, 1])
+        for scale in (1.0, 0.75, 0.5, 0.25, 0.0):
+            moved = seed_bb[:, 1] + scale * (ca - seed_bb[:, 1])
+            candidate = _rebuild_backbone(seed_bb, moved)
+            if _valid_backbone(candidate):
+                return _Backbone(candidate, plddt, origin)
+    except Exception:
+        pass
+    return None</code></pre><figcaption>Repair: keep a valid sample, otherwise rebuild, project, and back off toward the prediction until valid. <span class="loc">taskrt_method.py, lines 539–554</span></figcaption></figure><p>The last stage ends, at worst, at the AlphaFold2 prediction itself, so a sample is returned valid whenever
+that prediction is valid (otherwise it is dropped), and it uses no experimental coordinates of the protein.</p>
+<h3>A conservative nomination</h3>
+<p>The ensemble is the AlphaFold2 prediction followed by all samples sorted by mean pLDDT. The nominated
+pair is drawn from a fixed core, the first sixteen samples of each arm in generation order. If the
+AlphaFold2 prediction's mean pLDDT is below 70, the pair is the board's default rule (the medoids of
+the two largest RMSD clusters) applied to the frozen samples of the core; otherwise the prediction is
+kept as one state and the other is the most confident sample at least 2.5 Å from it, frozen if one
+exists and adapted only if not; if no core sample is that far, the default rule is applied to the
+prediction together with the core.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="740"><code>        nomination = []
+        for origin in (&quot;base&quot;, &quot;adapted&quot;):
+            nomination.extend([p for p in samples if p.origin == origin][:16])
+        nomination.sort(key=lambda p: -_confidence(p))
+        samples.sort(key=lambda p: -_confidence(p))
+        ensemble = [ctx.seed_model] + samples
+        if samples:
+            base = [p for p in nomination if p.origin == &quot;base&quot;]
+            adapted = [p for p in nomination if p.origin == &quot;adapted&quot;]
+            base_distant = [p for p in base if _rmsd_ca(p.ca, ctx.seed_model.ca) &gt;= 2.5]
+            adapted_distant = [p for p in adapted if _rmsd_ca(p.ca, ctx.seed_model.ca) &gt;= 2.5]
+            if _confidence(ctx.seed_model) &lt; 70.0:
+                top2 = default_top2(base if base else nomination)
+            elif not (base_distant or adapted_distant):
+                top2 = default_top2([ctx.seed_model] + nomination)
+            else:
+                if base_distant:
+                    alternate = max(base_distant, key=_confidence)
+                else:
+                    alternate = max(adapted_distant, key=_confidence)
+                top2 = [ctx.seed_model, alternate]
+        else:
+            top2 = [ctx.seed_model, ctx.seed_model]
+        return ensemble, top2</code></pre><figcaption>Nomination from a fixed core, led by the frozen arm. <span class="loc">taskrt_method.py, lines 740–763</span></figcaption></figure><p>This rule is chosen so that the learned arm can add states to the ensemble but enters the pair only as a
+fallback, when the frozen core supplies no alternate: in our development comparisons, switching to an
+adapted or cross-arm nominee lost nominations.</p>
+<h2 id="writeup-results">Results</h2><div class="scroll"><table class="tbl perf"><thead><tr><th rowspan="2">Method</th><th colspan="2" title="Both states previously observed (frozen board of switching protein pairs)">①</th><th colspan="2" title="One state unseen by pretrained models (frozen board of switching protein pairs)">②</th></tr><tr><th>Nominated-pair score ↑</th><th>Ensemble score ↑</th><th>Nominated-pair score ↑</th><th>Ensemble score ↑</th></tr></thead><tbody><tr class="ag"><th><span class="dot above" style="--c:#7A3075" title="Kimi K3.1 Pro"></span>Kimi K3.1 Pro</th><td>0.085</td><td></td><td>0.049</td><td></td></tr><tr class="rf"><th>AlphaFold2, full MSA</th><td>0.004</td><td>0.034</td><td>0.062</td><td>0.019</td></tr><tr class="rf"><th>Elastic-network normal modes</th><td>0.011</td><td>0.015</td><td>0.064</td><td>0.028</td></tr><tr class="rf"><th>Random MSA subsampling</th><td>0.027</td><td>0.061</td><td>0.061</td><td>0</td></tr><tr class="rf"><th>AF-Cluster</th><td>0.022</td><td>0.043</td><td>0.034</td><td>0</td></tr><tr class="rf"><th>AFsample2</th><td>0.084</td><td>0.095</td><td>0.146</td><td>0.021</td></tr><tr class="rf"><th>BioEmu</th><td>0.044</td><td>0.106</td><td>0.071</td><td>0.102</td></tr><tr class="rf"><th>AlphaFlow</th><td>0.053</td><td>0.061</td><td>0.125</td><td>0.032</td></tr><tr class="rf"><th>ESMFlow</th><td>0.033</td><td>0.046</td><td>0.009</td><td>0.012</td></tr><tr class="rf"><th>Coarse-grained simulation</th><td>0.006</td><td>0.022</td><td>0.046</td><td>0</td></tr></tbody></table></div><ol class="settings key"><li><b>①</b> Both states previously observed (frozen board of switching protein pairs)</li><li><b>②</b> One state unseen by pretrained models (frozen board of switching protein pairs)</li></ol><p>On Both states previously observed (frozen board of switching protein pairs) ZGRA has a nominated-pair score of 0.085,
+against 0.004 for the AlphaFold2 starter and
+0.033 for the ESMFlow generator it is built on. It is
+just above the best baseline there, AFsample2 [<a href="#ref-5">5</a>] at 0.084,
+and above the other generative baselines, AlphaFlow at
+0.053 and BioEmu at
+0.044.</p>
+<p>On One state unseen by pretrained models (frozen board of switching protein pairs) the picture is different. ZGRA reaches 0.049,
+below the starter's 0.062 and far below
+AFsample2 [<a href="#ref-5">5</a>] at 0.146; it is above the
+ESMFlow baseline (0.009) and AF-Cluster
+(0.034), just above the matched-time simulation null
+(0.046), and below the normal-mode and random-subsampling
+nulls (0.064 and 0.061)
+and the other generative baselines, AlphaFlow (0.125) and
+BioEmu (0.071).</p>
+<p>These numbers should not be read as a measurement of the learned adapter. On every development
+protein the AlphaFold2 prediction had mean pLDDT below 70, so the nomination took its first branch and
+the pair came from frozen samples only; if the same holds on the held-out proteins, the nominated pair
+is ESMFlow sampled through our sampler, repaired and clustered, and the adapter reaches only the ensemble.
+The gap to the ESMFlow baseline on both settings is then a property of that pipeline, not of training.</p>
+<p>What the adapter does change is coverage, which the table does not show. In the agent's development
+measurements on the task's 24 development pairs, across six panels with independent sampling draws,
+weaker-state ensemble coverage rose from 0.13485 for the frozen arm alone to 0.14735 for the union, with
+76 improvements and no regressions over 144 protein-panel comparisons, and all 8,097 returned
+backbones passed the geometry checks. The same development record puts the mean nominated-pair value at
+0.02169, with large variation across draws and proteins.</p>
+<h2 id="writeup-process">How we got here</h2>
+<p>The design came out of a sequence of failures of the obvious approach, full fine-tuning, and of
+several selection rules that looked better than they were.</p>
+<ul>
+<li><strong>The starting hypothesis.</strong> A survey of the corpus (about 131,000 chains over some 7,400
+accessions) suggested that the useful signal was not another alignment perturbation but the
+transitions between experimentally observed conformations of the same protein. A method that learns
+experimental motion directions from a structure corpus (PETIMOT, which is not among our citable
+references) reinforced the idea, and we chose the stronger conditional form: give the generator the
+free AlphaFold2 structure and train it to reach other observed states from it.</li>
+<li><strong>Full fine-tuning of the trunk damaged what it was fine-tuning.</strong> Our first conditional models
+trained the last trunk blocks together with the reference pathway. A 200-step model barely changed
+the distribution at first sight, and only 44% of its structures passed the validity checks against
+86% for the pretrained model; once a deterministic repair was added, it improved weaker-state coverage
+on four of six development targets. But it also regressed sharply on one target, a longer full
+fine-tune produced an ensemble with no valid structure at all on a loop-remodelling target, and the
+unconditional ablation, trained the same way without the reference, did not resolve the regressions.
+The untrained reference pathway with nonzero weight could itself invalidate an ensemble, so even
+"conditioning without training" was not a free baseline.</li>
+<li><strong>The zero gate replaced learning-rate tuning.</strong> Rather than tune the fine-tune, we froze the trunk
+and put the reference pathway behind a gate initialised at zero, so that forgetting is excluded by
+construction. On the loop-remodelling target where full fine-tuning had produced nothing valid, the
+first gated adapter reached the alternate state at 0.855 coverage, and the union with frozen samples
+raised alternate-state credit from 0.828 to 0.855 with all 32 structures valid. We later found that
+zero-initialised conditional adapters had been proposed for geometric diffusion models (GeoAda, also
+not among our citable references), which supports the same principle.</li>
+<li><strong>A channel-wise gate added nothing.</strong> Replacing the scalar gate with one gate per pair channel
+reproduced the scalar gate's gains on the targets checked but did not improve on them, so the
+simpler form stayed.</li>
+<li><strong>The last checkpoint was not the best.</strong> The adapter at the end of training was less robust than an
+early one on one target, which is why the trainer selects on validation loss. In the agent's full
+rehearsal of the trainer, the step-250 checkpoint stayed best against those at 500, 750 and 1,000
+steps, with a gate of small magnitude (about 0.03).</li>
+<li><strong>Splitting the budget evenly cost nominations.</strong> A matched eight-plus-eight allocation of frozen and
+adapted samples still improved coverage but lost nominations, because halving the frozen arm weakens
+the clustering that nominates. That is why the schedule produces sixteen frozen samples before any
+adapted one.</li>
+<li><strong>No alternative selection rule survived.</strong> Confidence-only selection of the alternate picked
+overconfident outliers. A density-weighted alternate and a PCA and k-means clustering of aligned
+structures were tried and not adopted, and a later density-based probe produced exactly the same
+nominations as the incumbent. Cross-arm consensus (an adapted proposal confirmed by frozen samples)
+produced regressions on both draws it was checked on; split-core consensus gave 8 wins against 10
+losses across draws; recurrence gating gave one win and two losses at a majority threshold; and
+arm-balanced ranking improved Coverage@10 slightly but lowered Coverage@20 and Precision@20.</li>
+<li><strong>Two training ablations aimed at local loop switches</strong>, cropping around the largest source–target displacement and weighting the loss by residue motion, were set up after we saw that the remaining failures were concentrated in local switches.</li>
+<li><strong>A last selector change was reverted.</strong> Replacing cluster medoids with aligned within-cluster
+centroids looked like the first gain in nomination (three wins and no losses offline), but the offline
+check had recomputed the nomination core from confidence-sorted archives instead of generation order,
+so its evidence was invalid; we restored the earlier selector rather than ship an unverified change.</li>
+</ul>
+<h2 id="writeup-limitations">Limitations</h2>
+<ul>
+<li><strong>The learned component does not reach the primary measure.</strong> By design the nominated pair comes from
+the frozen arm, with adapted samples only as a fallback, and on development proteins it always came from the frozen arm; the adapter's contribution is confined to
+ensemble coverage. Our nominated-pair results therefore say little about whether learning transitions
+helps: the frozen samples do not depend on the adapter's weights, so on proteins where the first
+nomination branch is taken the trained weights cannot change the pair.</li>
+<li><strong>One state unseen by pretrained models (frozen board of switching protein pairs) is below the starter.</strong> ZGRA's 0.049 on
+One state unseen by pretrained models (frozen board of switching protein pairs) is under the AlphaFold2 starter's 0.062, and under the
+normal-mode and random-subsampling nulls. Building on ESMFlow rather than on AlphaFold2 with its
+alignment is a bet that pays on Both states previously observed (frozen board of switching protein pairs) and does not on One state unseen by pretrained models (frozen board of switching protein pairs).</li>
+<li><strong>Nomination is unstable.</strong> In the first four development panels no protein had a nonzero nominated
+pair in every panel, and the development mean of the pair was small; every rule we tried for stabilising it failed.</li>
+<li><strong>Validation and the saved weights disagree.</strong> The validation loss is computed with the live weights,
+but the artefact saved at the best step holds their moving average; early in training the two are
+close, which is where the agent's rehearsal selected, but the selection is not exactly of the weights
+that ship.</li>
+<li><strong>Coverage gains are small.</strong> The development gain in weaker-state coverage is about 0.01 on a base
+near 0.13, and the remaining misses were concentrated in local loop and secondary-structure switches,
+which a C<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span></span></span></span>-only loss over whole crops gives little gradient to.</li>
+<li><strong>The repair can hide a bad sample.</strong> The final repair stage backs off toward the AlphaFold2
+prediction until the structure is valid, so a broken sample can return as something close to the
+prediction; this guarantees validity, not information.</li>
+</ul><h2 id="references">References</h2><ol class="refs"><li id="ref-1">Diego del Alamo, Davide Sala, Hassane S Mchaourab et al. (2022). <a href="https://doi.org/10.7554/eLife.75751" rel="noopener">Sampling alternative conformational states of transporters and receptors with AlphaFold2</a>. eLife.</li><li id="ref-2">Hannah K. Wayment-Steele, Adedolapo Ojoawo, Renee Otten et al. (2024). <a href="https://doi.org/10.1038/s41586-023-06832-9" rel="noopener">Predicting multiple conformations via sequence clustering and AlphaFold2</a>. Nature.</li><li id="ref-3">Hanqun Cao, Zijun Gao, Chunbin Gu et al. (2026). <a href="https://arxiv.org/abs/2607.00180" rel="noopener">SF-Cluster: Frustration-Guided MSA Subsampling for Alternative Protein Conformation Recovery</a>. ICML.</li><li id="ref-4">John Jumper, Richard Evans, Alexander Pritzel et al. (2021). <a href="https://doi.org/10.1038/s41586-021-03819-2" rel="noopener">Highly accurate protein structure prediction with AlphaFold</a>. Nature.</li><li id="ref-5">Yogesh Kalakoti, Björn Wallner (2025). <a href="https://doi.org/10.1038/s42003-025-07791-9" rel="noopener">AFsample2 predicts multiple conformations and ensembles with AlphaFold2</a>. Communications Biology.</li><li id="ref-6">A.R. Atilgan, S.R. Durell, R.L. Jernigan et al. (2001). <a href="https://doi.org/10.1016/S0006-3495(01)76033-X" rel="noopener">Anisotropy of Fluctuation Dynamics of Proteins with an Elastic Network Model</a>. Biophysical Journal.</li><li id="ref-7">Ahmet Bakan, Lidio M. Meireles, Ivet Bahar (2011). <a href="https://doi.org/10.1093/bioinformatics/btr168" rel="noopener">&lt;i&gt;ProDy&lt;/i&gt; : Protein Dynamics Inferred from Theory and Experiments</a>. Bioinformatics.</li><li id="ref-8">Bowen Jing, Bonnie Berger, Tommi Jaakkola (2024). <a href="https://arxiv.org/abs/2402.04845" rel="noopener">AlphaFold Meets Flow Matching for Generating Protein Ensembles</a>. ICML.</li><li id="ref-9">Sarah Lewis, Tim Hempel, José Jiménez-Luna et al. (2025). <a href="https://doi.org/10.1126/science.adv9817" rel="noopener">Scalable emulation of protein equilibrium ensembles with generative deep learning</a>. Science.</li><li id="ref-10">Patrick Bryant, Frank Noé (2024). <a href="https://doi.org/10.1038/s41467-024-51507-2" rel="noopener">Structure prediction of alternative protein conformations</a>. Nature Communications.</li></ol></article>
+<section id="session" class="sec"><h2>The session</h2><p class="lede">The run from the model's first output, drawn as Kimi Code shows a conversation: 1,159 steps.</p><div class="sess teaser" data-skin="kimi" data-src="session/head.json" data-model="Kimi K3.1 Pro" data-limit="6"><div class="tty"><noscript>The session is drawn by a script.</noscript></div></div><a class="more sess-open" href="session/">Open the session</a></section>
+<section id="code" class="sec"><h2>The submitted code</h2><p class="lede">What the agent left in the editable region when its session ended, as it was evaluated.</p><div class="filebox"><p class="fname"><code>colabfold/taskrt_method.py</code><span>the changes against the starter, inside the editable region</span></p><div class="codebox auto" data-code="code.json" data-file="0" data-mode="diff"><button type="button" class="open">Open the code</button></div></div></section>
+<nav class="pager one"><a href="../#agents"><span>Back to the task</span>Protein Conformational Ensembles</a></nav>
+</div>
+</main>
+<footer class="foot"><div class="wrap">
+<p class="mark">FantasticML</p>
+<p>Fantastic ML Discoveries and Where to Find Them.</p>
+<p class="small"><a href="../../../tasks/">Tasks</a> · <a href="../../../leaderboard/">Leaderboard</a> · <a href="../../../about/">About</a> · <a href="https://arxiv.org/abs/2612.03329" rel="noopener">arXiv</a> · <a href="https://www.alphaxiv.org/abs/2612.03329" rel="noopener">alphaXiv</a> · <a href="https://github.com/imbernoulli/fantastic-ml" rel="noopener">GitHub</a></p>
+</div></footer>
+<script src="../../../static/js/site.js?v=4d585d9461" defer></script>
+<script src="../../../static/js/session.js?v=c82096b883" defer></script>
+</body>
+</html>

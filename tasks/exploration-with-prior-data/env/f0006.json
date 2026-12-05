@@ -1,0 +1,1 @@
+{"path": "supe/configs/pixel_rm_config.py", "language": "python", "ranges": [], "whole": false, "open": null, "code": "from configs import pixel_config\n\n\ndef get_config():\n    config = pixel_config.get_config()\n\n    config.model_cls = \"PixelRM\"\n    config.lr = 3e-4\n    config.hidden_dims = (256, 256)\n    return config\n"}

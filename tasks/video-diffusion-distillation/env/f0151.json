@@ -1,0 +1,1 @@
+{"path": "causal-forcing/.gitignore", "language": "text", "ranges": [], "whole": false, "open": null, "code": "__pycache__\n*.egg-info\n\nwan_models\ncheckpoints\noutput\ndataset\nprompts/vidprom_filtered_extended.txt\nlogs"}

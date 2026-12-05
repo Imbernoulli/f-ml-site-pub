@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/e2e/configs/w4a16_actorder_weight.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "cadence: \"nightly\"\ntest_group: \"rhaiis\"\nmodel: TinyLlama/TinyLlama-1.1B-Chat-v1.0\nrecipe: tests/e2e/recipes/actorder/recipe_w4a16_actorder_weight.yaml\ndataset_id: openai/gsm8k\ndataset_config: main\ndataset_split: train\n"}

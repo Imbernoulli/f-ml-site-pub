@@ -1,0 +1,1 @@
+{"path": "supermimic/tracklab/__init__.py", "language": "python", "ranges": [], "whole": false, "open": null, "code": "\"\"\"Fixed harness of the tracking task: task definition (task.py) and training entry (run.py).\"\"\"\n"}

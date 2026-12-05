@@ -1,0 +1,1 @@
+{"path": "ogbench/.gitignore", "language": "text", "ranges": [], "whole": false, "open": null, "code": "__pycache__/\ndist/\n*.py[cod]\n*$py.class\n*.egg-info/\n.DS_Store\n.idea/\n.ruff_cache/\n"}

@@ -1,0 +1,1 @@
+{"path": "Mava/mava/configs/default/ff_masac.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "defaults:\n  - _self_\n  - logger: logger\n  - arch: anakin\n  - system: sac/ff_masac\n  - network: mlp\n  - env: mabrax  # [mabrax, mpe]\n\nhydra:\n  searchpath:\n    - file://mava/configs\n"}

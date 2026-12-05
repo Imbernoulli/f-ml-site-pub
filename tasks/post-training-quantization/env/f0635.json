@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/llmcompressor/transformers/compression/decompression_configs/w8a16_dense.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "cadence: \"nightly\"\ntest_type: \"regression\"\ncompressed_model_stub: \"nm-testing/tinyllama-w8a16-dense\""}

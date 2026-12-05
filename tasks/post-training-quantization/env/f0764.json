@@ -1,0 +1,1 @@
+{"path": "llm-compressor/MANIFEST.in", "language": "text", "ranges": [], "whole": false, "open": null, "code": "include LICENSE\nrecursive-include src/llmcompressor py.typed\nrecursive-exclude src *.png *.jpg *.jpeg *.gif *.svg *.bmp *.webp\n"}

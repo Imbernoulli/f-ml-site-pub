@@ -1,0 +1,1 @@
+{"path": "supe/configs/rnd_config.py", "language": "python", "ranges": [], "whole": false, "open": null, "code": "import ml_collections\n\n\ndef get_config():\n    config = ml_collections.ConfigDict()\n\n    config.model_cls = \"RND\"\n    config.lr = 3e-4\n    config.hidden_dims = (256, 256, 256)\n    config.coeff = 8.0\n    return config\n"}

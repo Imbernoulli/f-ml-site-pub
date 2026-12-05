@@ -1,0 +1,1 @@
+{"path": "llm-compressor/CITATION.cff", "language": "text", "ranges": [], "whole": false, "open": null, "code": "cff-version: 1.2.0\nmessage: \"If you use this software, please cite it as below.\"\nauthors:\n  - name: Red Hat AI\n  - name: vLLM Project\ntitle: \"LLM Compressor\"\ndate-released: 2024-08-08\nurl: https://github.com/vllm-project/llm-compressor\n"}

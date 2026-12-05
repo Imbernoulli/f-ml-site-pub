@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/e2e/configs/fp8_dynamic_per_token.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "cadence: \"nightly\"\ntest_group: \"rhaiis\"\nmodel: TinyLlama/TinyLlama-1.1B-Chat-v1.0\nscheme: FP8_DYNAMIC\n"}

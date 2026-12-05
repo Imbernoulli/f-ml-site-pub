@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/e2e/recipes/NVFP4/recipe_awq_nvfp4.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "quant_stage:\n  quant_modifiers:\n    AWQModifier:\n      duo_scaling: \"both\"\n    QuantizationModifier:\n      ignore: [\"lm_head\"]\n      scheme: \"NVFP4\"\n      targets: [\"Linear\"]\n      "}

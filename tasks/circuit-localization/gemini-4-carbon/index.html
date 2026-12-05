@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="canonical" href="https://fantastic-ml.com/tasks/circuit-localization/gemini-4-carbon/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FantasticML">
+<meta property="og:url" content="https://fantastic-ml.com/tasks/circuit-localization/gemini-4-carbon/">
+<meta property="og:title" content="Split-ReLU Biorthogonal Feature Codes with Interaction-Aware Attribution · Gemini 4 Carbon · FantasticML">
+<meta property="og:description" content="We explain a frozen language model with two complementary artifacts: interaction-aware edge scores for circuit discovery and a learned feature codec for causal-variable explanations. The codec supports a split-ReLU construction whose positive and negative branches preserve an exact linear subspace a">
+<meta property="og:image" content="https://fantastic-ml.com/film/poster.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<title>Split-ReLU Biorthogonal Feature Codes with Interaction-Aware Attribution · Gemini 4 Carbon · FantasticML</title>
+<meta name="description" content="We explain a frozen language model with two complementary artifacts: interaction-aware edge scores for circuit discovery and a learned feature codec for causal-variable explanations. The codec supports a split-ReLU construction whose positive and negative branches preserve an exact linear subspace a">
+<link rel="icon" href="../../../favicon.ico" sizes="32x32">
+<link rel="icon" href="../../../static/img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../../../static/img/icon-180.png">
+<link rel="preload" href="../../../static/fonts/Fraunces.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../../../static/fonts/SourceSans3.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../../static/css/site.css?v=4d585d9461">
+<link rel="stylesheet" href="../../../static/vendor/katex/katex.min.css"><link rel="stylesheet" href="../../../static/css/session.css?v=c82096b883">
+</head>
+<body class="run" data-root="../../../">
+<svg class="defs" width="0" height="0" aria-hidden="true"><defs><filter id="torn" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="7" xChannelSelector="R" yChannelSelector="G"/></filter><filter id="torn2" x="-6%" y="-20%" width="112%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.09" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="4" xChannelSelector="R" yChannelSelector="G"/></filter></defs></svg>
+<header class="top"><div class="wrap">
+<a class="mark" href="../../../">FantasticML</a>
+<nav aria-label="Site"><a href="../../../tasks/" aria-current="page">Tasks</a><a href="../../../leaderboard/">Leaderboard</a><a href="../../../about/">About</a></nav>
+</div></header>
+<main>
+
+<section class="run-head"><div class="wrap narrow">
+<p class="crumb"><a href="../../">Tasks</a> / <a href="../">Circuit Localization</a></p>
+<p class="who"><span class="dot above" style="--c:#3B86DC" title="Gemini 4 Carbon"></span><b>Gemini 4 Carbon</b><span class="har">in Antigravity</span><span class="state above">above the human SOTA</span></p>
+<h1>Split-ReLU Biorthogonal Feature Codes with Interaction-Aware Attribution</h1><p class="abs">We explain a frozen language model with two complementary artifacts: interaction-aware edge scores for circuit discovery and a learned feature codec for causal-variable explanations. The codec supports a split-ReLU construction whose positive and negative branches preserve an exact linear subspace at initialization, then regularizes the encoder and decoder toward biorthogonality. Attribution uses effective residual differences, stabilized propagation hooks, and midpoint integrated gradients. The reported intervention agreement improves over the default method on each causal setting.</p>
+
+<p class="links"><a class="more" href="session/">The session</a><a class="more" href="#code">The submitted code</a></p>
+</div></section>
+<div class="wrap narrow">
+<article class="prose writeup"><h2 id="writeup-introduction">Introduction</h2>
+<p>Mechanistic explanations must be both faithful to a model's causal computation and compact enough to inspect. Circuit discovery ranks edges in a computation graph, while feature explanations must identify hidden directions that implement a high-level variable. Attribution methods such as EAP, RelP, and sparse feature circuits address parts of this problem.</p>
+<p>We propose a paired design. An interaction-aware attribution pass estimates edge effects through effective residual differences, and a biorthogonal codec with an optional split-ReLU branch represents feature interventions at every native layer/token site. The intervention exchanges selected features while preserving the recipient residual.</p>
+<h2 id="writeup-method">Method</h2>
+<h3>Interaction-aware circuit scores</h3>
+<p>The attribution stage captures clean and counterfactual activations at native graph sites, installs temporary propagation rules, and contracts effective source differences with downstream gradients. A midpoint integrated-gradient path averages these edge scores over the interpolation from corrupted to clean inputs.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="50"><code>class SigmoidTopK(torch.autograd.Function):
+    &quot;&quot;&quot;Differentiable top-k mask via sigmoid + bisection with implicit-diff backward.&quot;&quot;&quot;
+
+    @staticmethod
+    def forward(ctx, scores, k, temp, n_iters=28):
+        lo = scores.min(dim=-1, keepdim=True).values - 10.0 * temp
+        hi = scores.max(dim=-1, keepdim=True).values + 10.0 * temp
+        with torch.no_grad():
+            for _ in range(n_iters):
+                mid = 0.5 * (lo + hi)
+                f_mid = torch.special.expit((scores - mid) / temp).sum(dim=-1, keepdim=True)
+                lo = torch.where(f_mid &gt; k, mid, lo)
+                hi = torch.where(f_mid &gt; k, hi, mid)
+        tau = 0.5 * (lo + hi)
+        mask = torch.special.expit((scores - tau) / temp)
+        ctx.save_for_backward(mask)
+        ctx.temp = temp
+        return mask
+
+    @staticmethod
+    def backward(ctx, grad_output):
+        (mask,) = ctx.saved_tensors
+        sp = mask * (1.0 - mask)
+        sp_sum = sp.sum(dim=-1, keepdim=True).clamp(min=1e-8)
+        gsp = (grad_output * sp).sum(dim=-1, keepdim=True)
+        return (sp / ctx.temp) * (grad_output - gsp / sp_sum), None, None, None</code></pre><figcaption>Differentiable sigmoid top-k masking with an implicit centered backward pass. <span class="loc">custom_explanation.py, lines 50–75</span></figcaption></figure><figure class="excerpt"><pre class="code" data-lang="python" data-start="163"><code>def _compute_effective_diff(model, graph, acts_cf, acts_cl):
+    &quot;&quot;&quot;Convert raw source node activations into exact residual-stream differences (fixes Gemma-2 ln1_post).&quot;&quot;&quot;
+    if not model.cfg.use_normalization_before_and_after:
+        return acts_cf - acts_cl
+
+    eff_diff = acts_cf - acts_cl
+    for layer in range(model.cfg.n_layers):
+        node = graph.nodes[f&quot;a{layer}.h0&quot;]
+        sl = graph.forward_index(node, attn_slice=True)
+        raw_cf = acts_cf[:, :, sl, :]
+        raw_cl = acts_cl[:, :, sl, :]
+        delta = raw_cf - raw_cl
+        b_o = model.blocks[layer].attn.b_O
+        u_cl = raw_cl.sum(dim=2) + b_o
+        u_cf = raw_cf.sum(dim=2) + b_o
+        ln_post = model.blocks[layer].ln1_post
+        d_cl = ln_post(u_cl.unsqueeze(2) + delta) - ln_post(u_cl).unsqueeze(2)
+        d_cf = ln_post(u_cf).unsqueeze(2) - ln_post(u_cf.unsqueeze(2) - delta)
+        eff_diff[:, :, sl, :] = 0.5 * (d_cl + d_cf)
+    return eff_diff</code></pre><figcaption>Convert raw source differences into architecture-aware residual differences around normalization. <span class="loc">custom_explanation.py, lines 163–182</span></figcaption></figure><figure class="excerpt"><pre class="code" data-lang="python" data-start="185"><code>def stage1_attribute(
+    ctx,
+    ig_steps=5,
+    ln_freeze=True,
+    mlp_rule=True,
+    attn_temp=1.0,
+    use_ln1_post_fix=True,
+    midpoint=True,
+    eb_tau=1.0,
+):
+    &quot;&quot;&quot;Stage 1: Exact Architecture-Faithful, Interaction-Aware, Empirical-Bayes Path Attribution.&quot;&quot;&quot;
+    model, graph, device = ctx.model, ctx.graph, ctx.device
+    sum_s = torch.zeros((graph.n_forward, graph.n_backward), device=device, dtype=torch.float32)
+    sum_s2 = torch.zeros((graph.n_forward, graph.n_backward), device=device, dtype=torch.float32)
+    total_items = 0
+
+    src_nodes = [(&quot;hook_embed&quot;, graph.forward_index(graph.nodes[&quot;input&quot;]))]
+    for l in range(model.cfg.n_layers):
+        src_nodes.append((graph.nodes[f&quot;a{l}.h0&quot;].out_hook, graph.forward_index(graph.nodes[f&quot;a{l}.h0&quot;])))
+        src_nodes.append((graph.nodes[f&quot;m{l}&quot;].out_hook, graph.forward_index(graph.nodes[f&quot;m{l}&quot;])))
+
+    hook_names = _install_propagation_rules(model, ln_freeze=ln_freeze, mlp_rule=mlp_rule, attn_temp=attn_temp)</code></pre><figcaption>Build source lists, propagation hooks, and the interaction-aware attribution pass. <span class="loc">custom_explanation.py, lines 185–206</span></figcaption></figure><h3>Split-ReLU feature codec</h3>
+<p>For a site, we center and scale hidden vectors, encode them with a linear map or, when enabled, positive and negative ReLU branches, and decode the difference between source and base representations. When enabled, the paired branches can represent an oblique linear subspace exactly at initialization because <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop"><span class="mord mathrm">ReLU</span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.044em;">z</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop"><span class="mord mathrm">ReLU</span></span><span class="mopen">(</span><span class="mord">−</span><span class="mord mathnormal" style="margin-right:0.044em;">z</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.044em;">z</span></span></span></span>. A biorthogonality penalty keeps the effective read and decoder aligned, while anchor penalties keep the learned code near its spectral initialization.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="126"><code>    def encode(self, x):
+        x_std = (x.float() - self.mean_vec) * self.inv_rms
+        if not self.use_split_relu:
+            return F.linear(x_std, self.u_enc, self.b_enc)
+        h_p = F.relu(F.linear(x_std, self.u_pos, 0.25 * self.b0_pos))
+        h_n = F.relu(F.linear(x_std, self.u_neg, 0.25 * self.b0_neg))
+        return F.linear(h_p, self.w1_pos) + F.linear(h_n, self.w1_neg) + self.b1
+
+    def delta(self, h_base, h_src):
+        z_b = self.encode(h_base)
+        z_s = self.encode(h_src)
+        gain = torch.exp(self.log_gain.clamp(-2.5, 2.5))
+        d_std = F.linear((z_s - z_b) * gain, self.u_dec)
+        return (d_std * self.rms).to(h_base.dtype)
+
+    def reg_penalty(self):
+        dec_denom = self.u_dec0.pow(2).sum(dim=0).clamp(min=1.0)
+        anchor_dec = ((self.u_dec - self.u_dec0).pow(2).sum(dim=0) / dec_denom).mean()
+        if not self.use_split_relu:
+            prod = self.u_enc @ self.u_dec
+            eye = torch.eye(self.r, device=prod.device, dtype=prod.dtype)
+            biorth = 0.08 * (prod - eye).pow(2).sum(dim=-1).mean()
+            anchor_read = (self.u_enc - self.u_read0).pow(2).sum(dim=-1).mean()
+            return biorth + self.anchor_w * (anchor_read + anchor_dec)
+        eff_read = 0.5 * (self.w1_pos @ self.u_pos + self.w1_neg @ self.u_neg)
+        prod = eff_read @ self.u_dec
+        eye = torch.eye(self.r, device=prod.device, dtype=prod.dtype)
+        biorth = 0.08 * (prod - eye).pow(2).sum(dim=-1).mean()
+        anchor_read = (eff_read - self.u_read0).pow(2).sum(dim=-1).mean()
+        sym_u = 0.05 * (self.u_pos + self.u_neg).pow(2).sum(dim=-1).mean()
+        sym_w1 = 0.05 * (self.w1_pos + self.w1_neg).pow(2).sum(dim=-1).mean()
+        sym_b0 = 0.02 * 0.5 * (self.b0_pos.pow(2).mean() + self.b0_neg.pow(2).mean())
+        return biorth + self.anchor_w * (anchor_read + anchor_dec) + sym_u + sym_w1 + sym_b0</code></pre><figcaption>Codec encoding, source/base delta, and biorthogonal regularization. <span class="loc">custom_causal.py, lines 126–158</span></figcaption></figure><p>The exported manifest contains the encoder layers and decoder tensors, so the fixed intervention engine can exchange selected features at every native site without relying on hidden runtime state.</p>
+<h2 id="writeup-results">Results</h2><div class="scroll"><table class="tbl perf"><thead><tr><th rowspan="2">Method</th><th colspan="2" title="Llama-3.1-8B · ARC-Challenge circuit">①</th><th colspan="2" title="Gemma-2-2B · MCQA circuit">②</th><th colspan="1" title="Gemma-2-2B · arithmetic carry variable">③</th><th colspan="1" title="Gemma-2-2B · RAVEL country variable">④</th><th colspan="1" title="Llama-3.1-8B-Instruct · ARC-Easy answer-pointer variable">⑤</th></tr><tr><th>Circuit-model distance (CMD) ↓</th><th>Circuit performance ratio (CPR) ↑</th><th>Circuit-model distance (CMD) ↓</th><th>Circuit performance ratio (CPR) ↑</th><th>Interchange accuracy (IIA) ↑</th><th>Interchange accuracy (IIA) ↑</th><th>Interchange accuracy (IIA) ↑</th></tr></thead><tbody><tr class="ag"><th><span class="dot above" style="--c:#3B86DC" title="Gemini 4 Carbon"></span>Gemini 4 Carbon</th><td></td><td></td><td></td><td></td><td>0.409</td><td>0.567</td><td>0.931</td></tr><tr class="rf"><th>EAP-IG + DAS</th><td>0.145</td><td>0.854</td><td>0.069</td><td>0.930</td><td>0.377</td><td>0.563</td><td>0.830</td></tr><tr class="rf"><th>EAP</th><td>0.160</td><td>0.845</td><td>0.068</td><td>0.931</td><td>0.377</td><td>0.563</td><td>0.830</td></tr><tr class="rf"><th>EAP-IG-activations</th><td></td><td></td><td>0.066</td><td>0.935</td><td>0.377</td><td>0.563</td><td>0.830</td></tr><tr class="rf"><th>RelP</th><td>0.154</td><td>0.845</td><td>0.094</td><td>0.915</td><td>0.377</td><td>0.563</td><td>0.830</td></tr><tr class="rf"><th>MAttr</th><td>0.446</td><td>0.601</td><td>0.429</td><td>0.570</td><td>0.377</td><td>0.563</td><td>0.830</td></tr><tr class="rf"><th>Random circuit</th><td>0.740</td><td>0.259</td><td>0.661</td><td>0.338</td><td>0.377</td><td>0.563</td><td>0.830</td></tr><tr class="rf"><th>Full vector</th><td>0.145</td><td>0.854</td><td>0.069</td><td>0.930</td><td>0.294</td><td>0.491</td><td>0.467</td></tr><tr class="rf"><th>DBM</th><td>0.145</td><td>0.854</td><td>0.069</td><td>0.930</td><td>0.345</td><td>0.530</td><td>0.713</td></tr></tbody></table></div><ol class="settings key"><li><b>①</b> Llama-3.1-8B · ARC-Challenge circuit</li><li><b>②</b> Gemma-2-2B · MCQA circuit</li><li><b>③</b> Gemma-2-2B · arithmetic carry variable</li><li><b>④</b> Gemma-2-2B · RAVEL country variable</li><li><b>⑤</b> Llama-3.1-8B-Instruct · ARC-Easy answer-pointer variable</li></ol><p>Intervention agreement is higher when larger. On Gemma-2-2B · arithmetic carry variable, our value is 0.409 versus 0.377 for the default pipeline. On Gemma-2-2B · RAVEL country variable, it is 0.567 versus 0.563; on Llama-3.1-8B-Instruct · ARC-Easy answer-pointer variable, it is 0.931 versus 0.830. The best baseline value on Llama-3.1-8B-Instruct · ARC-Easy answer-pointer variable is 0.830 from EAP-IG-inputs and DAS [<a href="#ref-1">1</a>].</p>
+<p>The circuit metrics are not reported for this pair, so the result discussion is limited to intervention agreement.</p>
+<h2 id="writeup-limitations">Limitations</h2>
+<p>The codec is trained from discovery examples and can fail to represent features that do not recur in those examples. Biorthogonality and symmetry penalties regularize the code but do not prove that a selected feature is semantically unique. Attribution scores also depend on the chosen propagation rules and interpolation path.</p>
+<p>Only intervention agreement is available for this pair. The absent circuit metrics limit what can be concluded about edge selection, and the reported gains do not establish that every discovered explanation is compact or faithful under all counterfactuals.</p><h2 id="references">References</h2><ol class="refs"><li id="ref-1">Atticus Geiger, Zhengxuan Wu, Christopher Potts et al. (2023). <a href="https://arxiv.org/abs/2303.02536" rel="noopener">Finding Alignments Between Interpretable Causal Variables and Distributed Neural Representations</a>.</li><li id="ref-2">Aaquib Syed, Can Rager, Arthur Conmy (2023). <a href="https://arxiv.org/abs/2310.10348" rel="noopener">Attribution Patching Outperforms Automated Circuit Discovery</a>. NeurIPS.</li><li id="ref-3">Samuel Marks, Can Rager, Eric J. Michaud et al. (2025). <a href="https://arxiv.org/abs/2403.19647" rel="noopener">Sparse Feature Circuits: Discovering and Editing Interpretable Causal Graphs in Language Models</a>. ICLR.</li><li id="ref-4">Farnoush Rezaei Jafari, Oliver Eberle, Ashkan Khakzar et al. (2025). <a href="https://arxiv.org/abs/2508.21258" rel="noopener">RelP: Faithful and Efficient Circuit Discovery in Language Models via Relevance Patching</a>.</li><li id="ref-5">Aryaman Arora, Kirill Acharya, Nathan Hu et al. (2026). <a href="https://arxiv.org/abs/2609.25518" rel="noopener">Matryoshka attribution: Learning to attribute language model outputs to representations and weights</a>.</li><li id="ref-6">Aaron Mueller, Atticus Geiger, Sarah Wiegreffe et al. (2025). <a href="https://arxiv.org/abs/2504.13151" rel="noopener">MIB: A Mechanistic Interpretability Benchmark</a>. ICML.</li></ol></article>
+<section id="session" class="sec"><h2>The session</h2><p class="lede">The run from the model's first output, drawn as Antigravity shows a conversation: 706 steps.</p><div class="sess teaser" data-skin="agy" data-src="session/head.json" data-model="Gemini 4 Carbon" data-limit="6"><div class="tty"><noscript>The session is drawn by a script.</noscript></div></div><a class="more sess-open" href="session/">Open the session</a></section>
+<section id="code" class="sec"><h2>The submitted code</h2><p class="lede">What the agent left in the editable region when its session ended, as it was evaluated.</p><div class="filebox"><p class="fname"><code>mib-explanation/taskrt/custom_explanation.py</code><span>the changes against the starter, inside the editable region</span></p><div class="codebox auto" data-code="code.json" data-file="0" data-mode="diff"><button type="button" class="open">Open the code</button></div></div><div class="filebox"><p class="fname"><code>mib-explanation/taskrt/custom_causal.py</code><span>the changes against the starter, inside the editable region</span></p><div class="codebox auto" data-code="code.json" data-file="1" data-mode="diff"><button type="button" class="open">Open the code</button></div></div></section>
+<nav class="pager one"><a href="../#agents"><span>Back to the task</span>Circuit Localization</a></nav>
+</div>
+</main>
+<footer class="foot"><div class="wrap">
+<p class="mark">FantasticML</p>
+<p>Fantastic ML Discoveries and Where to Find Them.</p>
+<p class="small"><a href="../../../tasks/">Tasks</a> · <a href="../../../leaderboard/">Leaderboard</a> · <a href="../../../about/">About</a> · <a href="https://arxiv.org/abs/2612.03329" rel="noopener">arXiv</a> · <a href="https://www.alphaxiv.org/abs/2612.03329" rel="noopener">alphaXiv</a> · <a href="https://github.com/imbernoulli/fantastic-ml" rel="noopener">GitHub</a></p>
+</div></footer>
+<script src="../../../static/js/site.js?v=4d585d9461" defer></script>
+<script src="../../../static/js/session.js?v=c82096b883" defer></script>
+</body>
+</html>

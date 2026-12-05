@@ -1,0 +1,1 @@
+{"path": "fla-prefill/.github/actionlint.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "self-hosted-runner:\n  labels:\n    - nvidia-h100-1\n    - linux-aarch64-a2-4\n    - linux-aarch64-a2-8\n"}

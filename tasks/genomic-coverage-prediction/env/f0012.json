@@ -1,0 +1,1 @@
+{"path": "bpnet-lite/docs/api/bpnet.rst", "language": "text", "ranges": [], "whole": false, "open": null, "code": "bpnet\n=====\n\n.. automodule:: bpnetlite.bpnet\n        :members: ControlWrapper, _ProfileLogitScaling, ProfileWrapper, CountWrapper, BPNet, BasePairNet"}

@@ -1,0 +1,1 @@
+{"path": "bpnet-lite/bpnetlite/__init__.py", "language": "python", "ranges": [], "whole": false, "open": null, "code": "# bpnet-lite\n# Author: Jacob Schreiber\n# Code adapted from Avanti Shrikumar and Ziga Avsec and Alex Tseng and many others\n\nfrom .bpnet import BPNet\nfrom .chrombpnet import ChromBPNet\n\n__version__ = '1.0.0'\n"}

@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/e2e/configs/fp4_nvfp4.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "cadence: \"nightly\"\ntest_group: \"rhaiis\"\nmodel: TinyLlama/TinyLlama-1.1B-Chat-v1.0\nscheme: NVFP4\ndataset_id: perfectblend\ndataset_split: \"train[:20]\"\nnum_calibration_samples: 20\n"}

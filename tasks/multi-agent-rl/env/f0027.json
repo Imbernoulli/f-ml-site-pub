@@ -1,0 +1,1 @@
+{"path": "Mava/mava/configs/default/rec_iql_sebulba.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "defaults:\n  - logger: logger\n  - arch: sebulba\n  - system: q_learning/rec_iql\n  - network: rnn  # [rnn, rcnn]\n  - env: lbf_gym  # [rware_gym, lbf_gym, smac_gym]\n  - _self_\n\nhydra:\n  searchpath:\n    - file://mava/configs\n"}

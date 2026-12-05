@@ -1,0 +1,1 @@
+{"path": "llm-compressor/.coveragerc", "language": "text", "ranges": [], "whole": false, "open": null, "code": "[run]\nparallel = True\npatch = subprocess\n"}

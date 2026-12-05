@@ -1,0 +1,1 @@
+{"path": "OGPO_public/ogpo/runners/__init__.py", "language": "python", "ranges": [], "whole": false, "open": null, "code": "\"\"\"OGPO training-loop runners (BC, CalQL, online RL, DSRL).\"\"\"\n\n__all__ = [\n    'bc_runner',\n]\n"}

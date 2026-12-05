@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/e2e/configs/fp8_static_per_tensor.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "cadence: \"nightly\"\nmodel: TinyLlama/TinyLlama-1.1B-Chat-v1.0\nscheme: FP8\ndataset_id: perfectblend\ndataset_split: \"train[:512]\"\nnum_calibration_samples: 512\n"}

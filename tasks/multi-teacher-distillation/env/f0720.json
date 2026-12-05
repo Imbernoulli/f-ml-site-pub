@@ -1,0 +1,1 @@
+{"path": "mopd-router/verl/tests/workers/rollout/resource/tool_configs/mcp_server.json", "language": "text", "ranges": [], "whole": false, "open": null, "code": "{\n    \"mcpServers\": {\n        \"Tavily Expert\": {\n            \"url\": \"https://tavily.api.tadata.com/mcp/tavily/your_expert\",\n            \"auth_token\": \"your_tavily_token\"\n        }\n    }\n}"}

@@ -1,0 +1,1 @@
+{"path": "Mava/mava/configs/env/scenario/clean-30x30x30a.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "# The config of the 30x30x30a scenario\nname: Cleaner-v0\ntask_name: clean-30x30x30a\n\ntask_config:\n  num_rows: 30\n  num_cols: 30\n  num_agents: 30\n\nenv_kwargs:\n  time_limit: 600\n"}

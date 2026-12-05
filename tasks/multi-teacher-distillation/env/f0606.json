@@ -1,0 +1,1 @@
+{"path": "mopd-router/verl/tests/single_controller/detached_worker/run.sh", "language": "text", "ranges": [], "whole": false, "open": null, "code": "#!/bin/bash\nray start --head --port=6379\npython3 server.py\npython3 client.py\nray stop --force"}

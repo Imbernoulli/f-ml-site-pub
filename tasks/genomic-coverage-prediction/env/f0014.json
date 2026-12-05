@@ -1,0 +1,1 @@
+{"path": "bpnet-lite/docs/api/losses.rst", "language": "text", "ranges": [], "whole": false, "open": null, "code": "losses\n======\n\n.. automodule:: bpnetlite.losses\n        :members: _mixture_loss, MNLLLoss, log1pMSELoss"}

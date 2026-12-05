@@ -1,0 +1,1 @@
+{"path": "mopd-router/verl/verl/trainer/runtime_env.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "working_dir: ./\nexcludes: [\"/.git/\"]\nenv_vars:\n  TORCH_NCCL_AVOID_RECORD_STREAMS: \"1\"\n  CUDA_DEVICE_MAX_CONNECTIONS: \"1\"\n"}

@@ -1,0 +1,1 @@
+{"path": "Mava/.github/CODEOWNERS", "language": "text", "ranges": [], "whole": false, "open": null, "code": "# Code owners for repo\n\n# Default code owners for repo\n\n* @RuanJohn @sash-a @OmaymaMahjoub @WiemKhlifi @SimonDuToit @Louay-Ben-nessir\n\n# Add specific code owners for certain files or folders below\n\n# Specific code owners take precedence over the default ones\n"}

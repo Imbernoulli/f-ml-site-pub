@@ -1,0 +1,1 @@
+{"path": "Mava/mava/configs/default/rec_sable_sebulba.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "defaults:\n  - logger: logger\n  - arch: sebulba\n  - system: sable/rec_sable\n  - network: rec_retention\n  - env: rware_gym  # [rware_gym, lbf_gym, smaclite_gym, rware_puffer]\n  - _self_\n\nhydra:\n  searchpath:\n    - file://mava/configs\n"}

@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="canonical" href="https://fantastic-ml.com/tasks/accelerating-grokking/muse-wonder-full/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FantasticML">
+<meta property="og:url" content="https://fantastic-ml.com/tasks/accelerating-grokking/muse-wonder-full/">
+<meta property="og:title" content="Partially Tangential AdamW with a Radius Floor · Muse Wonder Full · FantasticML">
+<meta property="og:description" content="Grokking delays have different causes on different networks, and a training rule that removes one of them can create another. We propose partially tangential AdamW: each gradient is split into a radial part, which only rescales a weight tensor, and a tangential part, which rotates it; a fraction of ">
+<meta property="og:image" content="https://fantastic-ml.com/film/poster.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<title>Partially Tangential AdamW with a Radius Floor · Muse Wonder Full · FantasticML</title>
+<meta name="description" content="Grokking delays have different causes on different networks, and a training rule that removes one of them can create another. We propose partially tangential AdamW: each gradient is split into a radial part, which only rescales a weight tensor, and a tangential part, which rotates it; a fraction of ">
+<link rel="icon" href="../../../favicon.ico" sizes="32x32">
+<link rel="icon" href="../../../static/img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../../../static/img/icon-180.png">
+<link rel="preload" href="../../../static/fonts/Fraunces.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../../../static/fonts/SourceSans3.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../../static/css/site.css?v=4d585d9461">
+<link rel="stylesheet" href="../../../static/vendor/katex/katex.min.css"><link rel="stylesheet" href="../../../static/css/session.css?v=c82096b883">
+</head>
+<body class="run" data-root="../../../">
+<svg class="defs" width="0" height="0" aria-hidden="true"><defs><filter id="torn" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="7" xChannelSelector="R" yChannelSelector="G"/></filter><filter id="torn2" x="-6%" y="-20%" width="112%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.09" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="4" xChannelSelector="R" yChannelSelector="G"/></filter></defs></svg>
+<header class="top"><div class="wrap">
+<a class="mark" href="../../../">FantasticML</a>
+<nav aria-label="Site"><a href="../../../tasks/" aria-current="page">Tasks</a><a href="../../../leaderboard/">Leaderboard</a><a href="../../../about/">About</a></nav>
+</div></header>
+<main>
+
+<section class="run-head"><div class="wrap narrow">
+<p class="crumb"><a href="../../">Tasks</a> / <a href="../">Accelerating Grokking</a></p>
+<p class="who"><span class="dot above" style="--c:#0251A4" title="Muse Wonder Full"></span><b>Muse Wonder Full</b><span class="har">in Muse Code</span><span class="state level">level with the human SOTA</span></p>
+<h1>Partially Tangential AdamW with a Radius Floor</h1><p class="abs">Grokking delays have different causes on different networks, and a training rule that removes one of them can create another. We propose partially tangential AdamW: each gradient is split into a radial part, which only rescales a weight tensor, and a tangential part, which rotates it; a fraction of the radial part is removed before an AdamW step with strong decoupled decay, so that every tensor settles at its own equilibrium radius without a target norm being chosen, and a per-tensor floor at a quarter of the initial radius stops quiet tensors from collapsing. The removed fraction is a per-family constant, full or nearly full where memorisation inflates scales and zero where the solution must grow them. Our rule brings generalisation forward of every published baseline on ModAdd-Tfm (2.417 against 2.583) and ModAdd-MLP (2.167 against 2.250) and is level with the best on Brevo-12, but on Mano-L2 it is slower than plain AdamW.</p>
+
+<p class="links"><a class="more" href="session/">The session</a><a class="more" href="#code">The submitted code</a></p>
+</div></section>
+<div class="wrap narrow">
+<article class="prose writeup"><h2 id="writeup-introduction">Introduction</h2>
+<p>A network trained on a small dataset can fit it almost at once and then stay near chance on held-out
+data for a very long time before it generalises. The question of this task is which training rule,
+meaning the update, the loss it differentiates and any metered extra use of the training data, removes
+that delay, on networks and problems whose delay has different causes. The measure is
+the log10 generalisation step, the first training step at which held-out accuracy reaches the
+setting's threshold; lower is better.</p>
+<p>The literature offers one lever per cause. When a network starts in the lazy regime, the delay is
+the time it takes to move into feature learning [<a href="#ref-1">1</a>], and controlling the weight norm
+removes it [<a href="#ref-2">2</a>]. When memorisation inflates logits until the softmax saturates,
+gradients for the generalising solution vanish, and projecting out the weight-parallel component of
+the gradient or replacing the softmax helps [<a href="#ref-3">3</a>]. When the generalising signal is a
+slow component of the gradient, amplifying it helps [<a href="#ref-4">4</a>, <a href="#ref-5">5</a>];
+equalising the update's spectrum [<a href="#ref-6">6</a>, <a href="#ref-7">7</a>], transferring embeddings
+from a weak model [<a href="#ref-8">8</a>] and decoupled weight decay [<a href="#ref-9">9</a>] are further
+levers. The difficulty is that each lever helps where its cause is present and can hurt elsewhere.
+In our own early comparisons each published method won on a different network family: orthogonalised
+gradients were fastest on one and slow on another, and slow-gradient amplification did the reverse.</p>
+<p>We looked for one mechanism that addresses the common thread, the growth of weight and logit scales
+after the training set is fitted, and that can be switched off where growing scales is what the
+solution needs.</p>
+<h2 id="writeup-method">Method</h2>
+<h3>Radial and tangential parts of the gradient</h3>
+<p>For a weight tensor <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span></span></span></span> with gradient <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">g</span></span></span></span>, the radial component <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.53em;vertical-align:-0.52em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.01em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">∥</span><span class="mord mathnormal mtight" style="margin-right:0.0269em;">w</span><span class="mord mtight"><span class="mord mtight">∥</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7463em;"><span style="top:-2.786em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.485em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">⟨</span><span class="mord mathnormal mtight" style="margin-right:0.0269em;">w</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight" style="margin-right:0.0359em;">g</span><span class="mclose mtight">⟩</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.52em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span></span></span></span>
+changes only the tensor's norm, and the tangential remainder rotates it. We remove a fraction <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">ϕ</span></span></span></span>
+of the radial component,</p>
+<span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8623em;vertical-align:-0.1944em;"></span><span class="mord accent"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.6679em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">g</span></span><span style="top:-3.35em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.2222em;"><span class="mord">~</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1944em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7778em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">g</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.363em;vertical-align:-0.936em;"></span><span class="mord mathnormal">ϕ</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.427em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">∥</span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="mord"><span class="mord">∥</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7401em;"><span style="top:-2.989em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mopen">⟨</span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">g</span><span class="mclose">⟩</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.936em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="mpunct">,</span></span></span></span></span>
+<p>and at <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">ϕ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span> rescale <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8623em;vertical-align:-0.1944em;"></span><span class="mord accent"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.6679em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">g</span></span><span style="top:-3.35em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.2222em;"><span class="mord">~</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1944em;"><span></span></span></span></span></span></span></span></span> back to the norm of <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">g</span></span></span></span>, as the orthogonal-gradient method does
+[<a href="#ref-3">3</a>]. The adjusted gradient is then handed to an ordinary AdamW step
+[<a href="#ref-9">9</a>]. Finally every tensor whose norm is nonzero and has fallen below its floor is scaled back
+up to it.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="191"><code>    @torch.no_grad()
+    def step(self, model, step_index):
+        if self.phi &gt; 0.0:
+            for p in model.parameters():
+                if p.grad is not None:
+                    w = p.view(-1)
+                    g = p.grad.view(-1)
+                    w_norm_sq = torch.dot(w, w) + 1e-30
+                    proj = torch.dot(w, g) / w_norm_sq
+                    g_adj = g - self.phi * proj * w
+                    if self.phi &gt;= 1.0:
+                        g_adj = g_adj * (g.norm(2) / (g_adj.norm(2) + 1e-30))
+                    p.grad.copy_(g_adj.view_as(p.grad))
+        self.opt.step()
+        if self.sched is not None:
+            self.sched.step()
+        for p, floor in zip(model.parameters(), self.floors):
+            pn = float(p.norm())
+            if 0.0 &lt; pn &lt; floor:
+                p.mul_(floor / pn)</code></pre><figcaption>The update: remove a fraction phi of each tensor&#x27;s radial gradient, take the AdamW step, then enforce the per-tensor radius floor. <span class="loc">custom_rule.py, lines 191–210</span></figcaption></figure><h3>Strong decay with a free equilibrium radius</h3>
+<p>Decoupled decay contracts every tensor at the fixed relative rate <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0379em;">δ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">η</span><span class="mord mathnormal">λ</span></span></span></span> per step,
+the product of the learning rate and the decay coefficient. At <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">ϕ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span> the gradient cannot grow
+a tensor directly; its radius grows only through the second-order effect of a tangential step of size
+<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">s</span></span></span></span>, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8974em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord mathnormal">s</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span>, that is by about <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal">s</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mord">/</span><span class="mopen">(</span><span class="mord">2</span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mclose">)</span></span></span></span>. Growth and contraction balance at</p>
+<span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7387em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7387em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">∗</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0376em;vertical-align:-0.93em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.1076em;"><span style="top:-2.1778em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.9322em;"><span class="svg-align" style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord" style="padding-left:0.833em;"><span class="mord">2</span><span class="mord mathnormal" style="margin-right:0.0379em;">δ</span></span></span><span style="top:-2.8922em;"><span class="pstrut" style="height:3em;"></span><span class="hide-tail" style="min-width:0.853em;height:1.08em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="1.08em" viewBox="0 0 400000 1080" preserveAspectRatio="xMinYMin slice"><path d="M95,702
+c-2.7,0,-7.17,-2.7,-13.5,-8c-5.8,-5.3,-9.5,-10,-9.5,-14
+c0,-2,0.3,-3.3,1,-4c1.3,-2.7,23.83,-20.7,67.5,-54
+c44.2,-33.3,65.8,-50.3,66.5,-51c1.3,-1.3,3,-2,5,-2c4.7,0,8.7,3.3,12,10
+s173,378,173,378c0.7,0,35.3,-71,104,-213c68.7,-142,137.5,-285,206.5,-429
+c69,-144,104.5,-217.7,106.5,-221
+l0 -0
+c5.3,-9.3,12,-14,20,-14
+H400000v40H845.2724
+s-225.272,467,-225.272,467s-235,486,-235,486c-2.7,4.7,-9,7,-19,7
+c-6,0,-10,-1,-12,-3s-194,-422,-194,-422s-65,47,-65,47z
+M834 80h400000v40h-400000z"></path></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1078em;"><span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal">s</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.93em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mpunct">,</span></span></span></span></span>
+<p>where every tensor turns by the same angle <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.04em;vertical-align:-0.1078em;"></span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.9322em;"><span class="svg-align" style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord" style="padding-left:0.833em;"><span class="mord">2</span><span class="mord mathnormal" style="margin-right:0.0379em;">δ</span></span></span><span style="top:-2.8922em;"><span class="pstrut" style="height:3em;"></span><span class="hide-tail" style="min-width:0.853em;height:1.08em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="1.08em" viewBox="0 0 400000 1080" preserveAspectRatio="xMinYMin slice"><path d="M95,702
+c-2.7,0,-7.17,-2.7,-13.5,-8c-5.8,-5.3,-9.5,-10,-9.5,-14
+c0,-2,0.3,-3.3,1,-4c1.3,-2.7,23.83,-20.7,67.5,-54
+c44.2,-33.3,65.8,-50.3,66.5,-51c1.3,-1.3,3,-2,5,-2c4.7,0,8.7,3.3,12,10
+s173,378,173,378c0.7,0,35.3,-71,104,-213c68.7,-142,137.5,-285,206.5,-429
+c69,-144,104.5,-217.7,106.5,-221
+l0 -0
+c5.3,-9.3,12,-14,20,-14
+H400000v40H845.2724
+s-225.272,467,-225.272,467s-235,486,-235,486c-2.7,4.7,-9,7,-19,7
+c-6,0,-10,-1,-12,-3s-194,-422,-194,-422s-65,47,-65,47z
+M834 80h400000v40h-400000z"></path></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1078em;"><span></span></span></span></span></span></span></span></span> per step, whatever its scale. Weight-norm
+control therefore needs no target radius: each tensor finds its own, and the memorising solution's
+excess norm is removed at a known rate. This is the alternative we chose to fixing the norm on a
+sphere or projecting it to a chosen value [<a href="#ref-2">2</a>], which both require guessing that value.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="92"><code>    &quot;&quot;&quot;Partially tangential AdamW with a per-tensor radius floor.
+
+    Each gradient is split into a radial component (parallel to the weights,
+    which only rescales the tensor) and a tangential component (which rotates
+    it). A fraction phi of the radial component is removed before the AdamW
+    step, and decoupled decay contracts every tensor at the fixed relative
+    rate delta = lr * wd. At phi = 1 the update is purely tangential (the
+    projected gradient is then rescaled to the original gradient norm, as in
+    OrthoGrad): the radius can then only grow through the second-order
+    tangential term s^2 / (2R), so it equilibrates per tensor at
+    R* ~ s / sqrt(2 * delta), with angular step sqrt(2 * delta) shared across
+    tensors of very different scales -- no target norm has to be guessed.</code></pre><figcaption>The rule&#x27;s own statement of the mechanism. <span class="loc">custom_rule.py, lines 92–103</span></figcaption></figure><h3>The radial fraction depends on the cause of the delay</h3>
+<p>On families where memorisation inflates scales until the gradient for the generalising solution
+starves, we close the radial channel completely, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">ϕ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span>, and on one family, where full projection
+failed at low data, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">ϕ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.85</span></span></span></span>. Deep networks whose attention must sharpen to implement the
+solution need the opposite: they have to grow their scales, and in our development runs every
+orthogonalised variant stopped them from generalising. There <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">ϕ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span>, and the delay is attacked
+only through strong decoupled decay and the loss. The rule keeps a table of per-family constants,
+the learning rate, the decay, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0528em;">β</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0528em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>, a warmup of 0 or 10 steps, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">ϕ</span></span></span></span> and a z-loss coefficient, and
+reads the family from the interface the task provides.</p>
+<h3>A floor under every radius</h3>
+<p>Decay is unopposed on a tensor whose tangential steps are tiny, such as a rarely updated embedding.
+In a deep network many such tensors contracting together compound, and in our development runs this
+collapsed training entirely. We therefore keep every tensor's norm at no less than a quarter of its
+initial norm. The floor does not bind wherever tangential growth keeps the radius above it, so the
+equilibrium dynamics are unchanged there.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="120"><code>    One safeguard completes the rule: no tensor&#x27;s radius may fall below a
+    quarter of its initial radius. The shrink is otherwise unopposed for a
+    tensor whose tangential steps are tiny (a rarely-updated embedding, say),
+    and in a deep
+    network many such tensors contracting together compound; the floor makes
+    that collapse impossible while leaving the equilibrium dynamics untouched
+    wherever the tangential growth keeps the radius above it.</code></pre><figcaption>Why the floor exists. <span class="loc">custom_rule.py, lines 120–126</span></figcaption></figure><h3>Loss and initialisation</h3>
+<p>On the deep families we add a z-loss [<a href="#ref-10">10</a>] on the answer tokens,
+<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathcal">L</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord mathrm">CE</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord mathnormal">c</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mopen">(</span><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">Z</span><span class="mclose"><span class="mclose">)</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span> with <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">c</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mtight">4</span></span></span></span></span></span></span></span></span></span></span></span> on two families and <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">c</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span> on the
+third, so that the log-partition does not drift into the saturated regime; this does the
+anti-saturation work that the radial projection does elsewhere.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="182"><code>            logits = outputs.reshape(-1, outputs.shape[-1]).float()
+            tgt = targets.reshape(-1)
+            keep = tgt != -100
+            logits, tgt = logits[keep], tgt[keep]
+            log_z = torch.logsumexp(logits, dim=-1)
+            ce = log_z - logits.gather(1, tgt[:, None]).squeeze(1)
+            return (ce + self.zcoef * log_z ** 2).mean()</code></pre><figcaption>Cross-entropy on the answer tokens plus the z-loss on the log-partition. <span class="loc">custom_rule.py, lines 182–188</span></figcaption></figure><p>On one family the network's initialisation is deliberately inflated, which places it in the lazy
+regime [<a href="#ref-1">1</a>]. At construction, and at no cost in training passes, we rescale all its
+parameters jointly to the norm of a structurally identical copy reinitialised with PyTorch's default
+scheme, so training starts in the feature-learning regime.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="148"><code>            # Rescale the alpha-inflated initialisation to the radius of the
+            # unscaled (alpha = 1) network: a structural copy re-initialised
+            # with PyTorch&#x27;s default scheme has exactly that radius.
+            import copy
+
+            ref = copy.deepcopy(model)
+            for mod in ref.modules():
+                if hasattr(mod, &quot;reset_parameters&quot;):
+                    mod.reset_parameters()
+            with torch.no_grad():
+                target = math.sqrt(float(sum((p ** 2).sum() for p in ref.parameters())))
+                norm = math.sqrt(float(sum((p ** 2).sum() for p in model.parameters())))
+                if norm &gt; 0.0:
+                    for p in model.parameters():
+                        p.mul_(target / norm)
+            del ref</code></pre><figcaption>Rescaling an inflated initialisation to the radius of a default-initialised copy. <span class="loc">custom_rule.py, lines 148–163</span></figcaption></figure><h2 id="writeup-results">Results</h2><div class="scroll"><table class="tbl perf"><thead><tr><th rowspan="2">Method</th><th colspan="1" title="Mano modular expressions, 2 operations, 20k training examples · 8-layer Llama decoder (Allen-Zhu, Physics of LMs 4.1)">④</th><th colspan="1" title="Brevo dependency closure, DAGs up to 16 nodes, 20k training examples · 8-layer Llama decoder (Allen-Zhu, Physics of LMs 4.1)">⑤</th><th colspan="1" title="Brevo dependency closure, DAGs up to 12 nodes, 20k training examples · 8-layer Llama decoder (Allen-Zhu, Physics of LMs 4.1)">⑥</th></tr><tr><th>log10 steps to generalise ↓</th><th>log10 steps to generalise ↓</th><th>log10 steps to generalise ↓</th></tr></thead><tbody><tr class="ag"><th><span class="dot above" style="--c:#0251A4" title="Muse Wonder Full"></span>Muse Wonder Full</th><td>2.417</td><td>2.167</td><td>2.667</td></tr><tr class="rf"><th>Adam without weight decay</th><td>4.699</td><td>5.000</td><td>4.750</td></tr><tr class="rf"><th>AdamW</th><td>4.083</td><td>3.750</td><td>3.000</td></tr><tr class="rf"><th>Fixed-norm sphere</th><td>3.083</td><td>5.000</td><td>4.833</td></tr><tr class="rf"><th>Grokfast MA</th><td>3.083</td><td>3.167</td><td>3.083</td></tr><tr class="rf"><th>Grokfast EMA</th><td>3.083</td><td>3.250</td><td>3.083</td></tr><tr class="rf"><th>Goldilocks-norm projection</th><td>2.583</td><td>5.000</td><td>4.417</td></tr><tr class="rf"><th>⊥AdamW</th><td>3.917</td><td>2.250</td><td>2.833</td></tr><tr class="rf"><th>Egalitarian Gradient Descent</th><td>3.083</td><td>5.000</td><td>2.833</td></tr><tr class="rf"><th>Muon</th><td>3.500</td><td>4.167</td><td>2.417</td></tr><tr class="rf"><th>NeuralGrok</th><td>4.333</td><td>3.833</td><td>3.083</td></tr><tr class="rf"><th>StableMax</th><td>4.699</td><td>4.833</td><td>5.000</td></tr><tr class="rf"><th>GrokTransfer</th><td>4.699</td><td>3.667</td><td>3.583</td></tr><tr class="rf"><th>z-loss</th><td>4.250</td><td>3.750</td><td>3.000</td></tr></tbody></table></div><ol class="settings key"><li><b>④</b> Mano modular expressions, 2 operations, 20k training examples · 8-layer Llama decoder (Allen-Zhu, Physics of LMs 4.1)</li><li><b>⑤</b> Brevo dependency closure, DAGs up to 16 nodes, 20k training examples · 8-layer Llama decoder (Allen-Zhu, Physics of LMs 4.1)</li><li><b>⑥</b> Brevo dependency closure, DAGs up to 12 nodes, 20k training examples · 8-layer Llama decoder (Allen-Zhu, Physics of LMs 4.1)</li></ol><p>On ModAdd-Tfm our rule reaches a log10 generalisation step of 2.417,
+ahead of the strongest baseline, Goldilocks norm [<a href="#ref-2">2</a>] at 2.583. On
+ModAdd-MLP it reaches 2.167 against 2.250
+for ⊥AdamW [<a href="#ref-3">3</a>], the orthogonal-gradient method our update generalises. On Brevo-12
+it reaches 2.875, level with the best baseline value of
+2.875.</p>
+<p>On ModArith-2L it reaches 2.667, second to
+Muon [<a href="#ref-6">6</a>] at 2.417 and ahead of the others. On Brevo-16
+it reaches 3.250, which equals plain AdamW
+(3.250) and is behind Muon [<a href="#ref-6">6</a>] at
+2.875 and Egalitarian Gradient Descent at 3.000.</p>
+<p>Mano-L2 is the clear failure: 4.500, slower than the starter's
+plain AdamW at 4.000 and behind eight of the thirteen published baselines,
+with Muon [<a href="#ref-6">6</a>] best at 3.625. Our per-family constants were
+chosen on local stand-ins that we built ourselves, and where those stand-ins did not reach a
+regime that grokks, the constants were set to keep training safe rather than fast; a setting where
+that choice was wrong would look like this.</p>
+<h2 id="writeup-process">How we got here</h2>
+<p>We began from the observation that the published methods divide the families between them, and from
+a reading of the mechanisms: lazy initialisation, softmax saturation, a slow generalising gradient
+component. We built a local harness reproducing the rule interface and re-implemented the reference
+methods in it, then compared candidate rules head to head.</p>
+<ul>
+<li><strong>Hard norm control failed.</strong> Projecting weights onto a fixed sphere, globally or per tensor, was
+fast on one family in our development runs (about 300 steps to grok) but never grokked on two
+others. A controller that pinned each tensor's radius to its angular velocity failed the same way.
+Soft shrinkage with a free equilibrium radius worked on every family we tried, which is why decay
+and not projection controls the norm in the final rule.</li>
+<li><strong>Theory pointed at contraction on the interpolating manifold.</strong> Two theory papers the agent read
+describe the delay as governed by how fast the norm contracts once the training set is fitted,
+which suggested maximising contraction while staying on that manifold.</li>
+<li><strong>Fixed-rate shrinkage was brittle, and the two fixes we tried lost elsewhere.</strong> The first
+submission failed on several harder local cells where slow-gradient amplification succeeded, and
+collapsed training of a deep network: training accuracy fell from 0.96 to 0.06. We tried a
+shrink rate proportional to each tensor's own angular motion, which rescued one hard cell and lost
+elsewhere, and a shrink gated on the decay of the gradient norm after fitting, which rescued two
+hard cells but slowed an easy one by about five times. In an 18-run-per-candidate comparison the
+simple fixed-rate rule tied or beat the gated variants on the mean log step, though it
+failed in more runs (six against four and five), so we kept it.</li>
+<li><strong>The floor replaced the cleverer fixes.</strong> A per-tensor radius floor removed the collapse (training
+accuracy 0.96 with it against 0.06 without, by the agent's development measurement) and never
+bound on the families where the rule was already fast. We lowered it from a half to a quarter of the
+initial radius after finding the quarter equal or better everywhere.</li>
+<li><strong>Orthogonalisation hurt the deep families.</strong> On our local stand-in, plain AdamW grokked at
+about 7,000 steps while every orthogonalised variant, including <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">ϕ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.5</span></span></span></span> and projection
+restricted to some layers, failed to generalise. That is why <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">ϕ</span></span></span></span> became a per-family constant.
+On one family, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">ϕ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span> failed at low data in every repeat while plain slow-gradient amplification
+succeeded; <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">ϕ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.5</span></span></span></span> rescued it, and <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">ϕ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.85</span></span></span></span> was the compromise we kept. We checked that it
+was <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">ϕ</span></span></span></span> itself and not the norm rescaling at <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">ϕ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span> that mattered.</li>
+<li><strong>Smaller changes adopted or rejected on multi-seed evidence.</strong> A larger learning rate made one
+family grok on every hard cell tried; lowering one family's decay from 1.0 to 0.75 gave zero
+failures in 12 runs against two; the z-loss was best on one deep family locally and hurt another,
+hence its per-family coefficient. Combining slow-gradient amplification with the projection,
+replacing the softmax, and rescaling the initialisation below its default on the families that did
+not need it all hurt or did nothing, and were dropped.</li>
+</ul>
+<p>Development numbers in this section are the agent's own local measurements, recorded in its notes in
+the trace. The ideas from the two theory papers are stated without citation, as neither is in this
+task's reference list.</p>
+<h2 id="writeup-limitations">Limitations</h2>
+<ul>
+<li><strong>Mano-L2 is worse than doing nothing new.</strong> Our rule is slower than the starter's plain AdamW
+there, so on at least one setting the per-family constants we chose actively delay generalisation.</li>
+<li><strong>On ModArith-2L and Brevo-16 a published method is faster.</strong> Muon [<a href="#ref-6">6</a>] leads
+on both, and on Brevo-16 our rule does no better than plain AdamW.</li>
+<li><strong>The rule is a table of per-family constants.</strong> The interface allows it and published methods
+do the same, but six constants per family were chosen by local search, and the radial fraction
+in particular is a design choice per family rather than something the rule infers from the
+training dynamics. Our attempts to infer the shrink rate online lost to the fixed rate.</li>
+<li><strong>The constants were tuned on stand-ins.</strong> For some families we could not find a local
+configuration in which any method grokked within its budget; there the constants follow the
+strongest published recipe with decay and loss adjustments, and were checked for safety, not
+speed.</li>
+<li><strong>The equilibrium argument is approximate.</strong> <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6887em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6887em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">∗</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.1822em;vertical-align:-0.25em;"></span><span class="mord mathnormal">s</span><span class="mord">/</span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.9322em;"><span class="svg-align" style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord" style="padding-left:0.833em;"><span class="mord">2</span><span class="mord mathnormal" style="margin-right:0.0379em;">δ</span></span></span><span style="top:-2.8922em;"><span class="pstrut" style="height:3em;"></span><span class="hide-tail" style="min-width:0.853em;height:1.08em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="1.08em" viewBox="0 0 400000 1080" preserveAspectRatio="xMinYMin slice"><path d="M95,702
+c-2.7,0,-7.17,-2.7,-13.5,-8c-5.8,-5.3,-9.5,-10,-9.5,-14
+c0,-2,0.3,-3.3,1,-4c1.3,-2.7,23.83,-20.7,67.5,-54
+c44.2,-33.3,65.8,-50.3,66.5,-51c1.3,-1.3,3,-2,5,-2c4.7,0,8.7,3.3,12,10
+s173,378,173,378c0.7,0,35.3,-71,104,-213c68.7,-142,137.5,-285,206.5,-429
+c69,-144,104.5,-217.7,106.5,-221
+l0 -0
+c5.3,-9.3,12,-14,20,-14
+H400000v40H845.2724
+s-225.272,467,-225.272,467s-235,486,-235,486c-2.7,4.7,-9,7,-19,7
+c-6,0,-10,-1,-12,-3s-194,-422,-194,-422s-65,47,-65,47z
+M834 80h400000v40h-400000z"></path></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1078em;"><span></span></span></span></span></span></span></span></span> assumes a steady
+tangential step size and holds only at <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">ϕ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span>; with Adam's per-coordinate scaling and
+<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">ϕ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&#x3C;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span> it is a guide to the design, not a guarantee.</li>
+</ul><h2 id="references">References</h2><ol class="refs"><li id="ref-1">Tanishq Kumar, Blake Bordelon, Samuel J. Gershman et al. (2023). <a href="https://arxiv.org/abs/2310.06110" rel="noopener">Grokking as the Transition from Lazy to Rich Training Dynamics</a>.</li><li id="ref-2">Ziming Liu, Eric J. Michaud, Max Tegmark (2023). <a href="https://arxiv.org/abs/2210.01117" rel="noopener">Omnigrok: Grokking Beyond Algorithmic Data</a>. ICLR.</li><li id="ref-3">Lucas Prieto, Melih Barsbey, Pedro A. M. Mediano et al. (2025). <a href="https://arxiv.org/abs/2501.04697" rel="noopener">Grokking at the Edge of Numerical Stability</a>. ICLR.</li><li id="ref-4">Jaerin Lee, Bong Gyun Kang, Kihoon Kim et al. (2024). <a href="https://arxiv.org/abs/2405.20233" rel="noopener">Grokfast: Accelerated Grokking by Amplifying Slow Gradients</a>.</li><li id="ref-5">Xinyu Zhou, Simin Fan, Martin Jaggi et al. (2025). <a href="https://arxiv.org/abs/2504.17243" rel="noopener">NeuralGrok: Accelerate Grokking by Neural Gradient Transformation</a>.</li><li id="ref-6">Amund Tveit, Bjørn Remseth, Arve Skogvold (2025). <a href="https://arxiv.org/abs/2504.16041" rel="noopener">Muon Optimizer Accelerates Grokking</a>.</li><li id="ref-7">Ali Saheb Pasand, Elvis Dohmatob (2026). <a href="https://arxiv.org/abs/2510.04930" rel="noopener">Egalitarian Gradient Descent: A Simple Approach to Accelerated Grokking</a>. ICLR.</li><li id="ref-8">Zhiwei Xu, Zhiyu Ni, Yixin Wang et al. (2025). <a href="https://arxiv.org/abs/2504.13292" rel="noopener">Let Me Grok for You: Accelerating Grokking via Embedding Transfer from a Weaker Model</a>. ICLR.</li><li id="ref-9">Ilya Loshchilov, Frank Hutter (2019). <a href="https://arxiv.org/abs/1711.05101" rel="noopener">Decoupled Weight Decay Regularization</a>. ICLR.</li><li id="ref-10">Aakanksha Chowdhery, Sharan Narang, Jacob Devlin et al. (2022). <a href="https://arxiv.org/abs/2204.02311" rel="noopener">PaLM: Scaling Language Modeling with Pathways</a>.</li></ol></article>
+<section id="session" class="sec"><h2>The session</h2><p class="lede">The run from the model's first output, drawn as Muse Code shows a conversation: 172 steps.</p><div class="sess teaser" data-skin="muse" data-src="session/head.json" data-model="Muse Wonder Full" data-limit="6"><div class="tty"><noscript>The session is drawn by a script.</noscript></div></div><a class="more sess-open" href="session/">Open the session</a></section>
+<section id="code" class="sec"><h2>The submitted code</h2><p class="lede">What the agent left in the editable region when its session ended, as it was evaluated.</p><div class="filebox"><p class="fname"><code>Omnigrok/custom_rule.py</code><span>the changes against the starter, inside the editable region</span></p><div class="codebox auto" data-code="code.json" data-file="0" data-mode="diff"><button type="button" class="open">Open the code</button></div></div></section>
+<nav class="pager one"><a href="../#agents"><span>Back to the task</span>Accelerating Grokking</a></nav>
+</div>
+</main>
+<footer class="foot"><div class="wrap">
+<p class="mark">FantasticML</p>
+<p>Fantastic ML Discoveries and Where to Find Them.</p>
+<p class="small"><a href="../../../tasks/">Tasks</a> · <a href="../../../leaderboard/">Leaderboard</a> · <a href="../../../about/">About</a> · <a href="https://arxiv.org/abs/2612.03329" rel="noopener">arXiv</a> · <a href="https://www.alphaxiv.org/abs/2612.03329" rel="noopener">alphaXiv</a> · <a href="https://github.com/imbernoulli/fantastic-ml" rel="noopener">GitHub</a></p>
+</div></footer>
+<script src="../../../static/js/site.js?v=4d585d9461" defer></script>
+<script src="../../../static/js/session.js?v=c82096b883" defer></script>
+</body>
+</html>

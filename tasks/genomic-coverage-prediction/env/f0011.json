@@ -1,0 +1,1 @@
+{"path": "bpnet-lite/docs/api/attribute.rst", "language": "text", "ranges": [], "whole": false, "open": null, "code": "attribute\n=========\n\n.. automodule:: bpnetlite.attribute\n        :members: deep_lift_shap\n"}

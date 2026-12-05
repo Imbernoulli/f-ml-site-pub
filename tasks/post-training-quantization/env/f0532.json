@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/e2e/recipes/kv_cache/default.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "quant_stage:\n  quant_modifiers:\n    QuantizationModifier:\n      kv_cache_scheme:\n        {num_bits: 8, type: float, symmetric: true, strategy: tensor}\n"}
