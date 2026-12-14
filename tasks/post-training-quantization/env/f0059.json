@@ -1,0 +1,1 @@
+{"path": "llm-compressor/docs/key-models/glm-5.2/index.md", "language": "text", "ranges": [], "whole": false, "open": null, "code": "# GLM-5.2\n\nQuantization examples for THUDM's GLM-5.2 mixed dense/MoE model.\n\n## Examples\n\n- [NVFP4 + FP8 Example](nvfp4-fp8-example.md)\n"}

@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/e2e/moe_configs/nvfp4_moe.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "cadence: \"nightly\"\nmodel: Qwen/Qwen3-30B-A3B\nscheme: NVFP4\ndataset_id: perfectblend\ndataset_split: \"train[:20]\"\nnum_calibration_samples: 20\n"}

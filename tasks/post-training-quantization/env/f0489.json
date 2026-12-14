@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/e2e/configs/convert_fp8_dequant.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "cadence: nightly\nentrypoint: convert_checkpoint\nmodel: qwen-community/Qwen3-4B-FP8\nrecipe: FP8BlockDequantizer"}

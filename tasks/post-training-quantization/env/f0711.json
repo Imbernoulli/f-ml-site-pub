@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/sparsity/sparsegpt/recipes/sparse.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "test_stage:\n  obcq_modifiers:\n    SparseGPTModifier:\n      sparsity: 0.3\n      block_size: 128\n      dampening_frac: 0.01\n      targets: [\"model.layers.0\", \"model.layers.1\"]\n      mask_structure: \"0:0\""}

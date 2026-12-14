@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/e2e/configs/convert_ct_dequant.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "cadence: nightly\nentrypoint: convert_checkpoint\nmodel: nm-testing/tinyllama-w4a16-compressed\nrecipe: CompressedTensorsDequantizer"}

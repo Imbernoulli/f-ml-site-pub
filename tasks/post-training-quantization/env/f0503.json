@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/e2e/configs/model_free_nvfp4a16.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "cadence: \"nightly\"\nentrypoint: model_free_ptq\nmodel: TinyLlama/TinyLlama-1.1B-Chat-v1.0\nscheme: NVFP4A16\nignore:\n  - lm_head\n  - re:.*embed_tokens.*"}

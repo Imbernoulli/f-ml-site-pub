@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/e2e/configs/fp4_nvfp4a16.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "cadence: \"nightly\"\nmodel: TinyLlama/TinyLlama-1.1B-Chat-v1.0\nscheme: NVFP4A16"}

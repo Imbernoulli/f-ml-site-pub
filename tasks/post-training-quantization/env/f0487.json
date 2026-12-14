@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/e2e/configs/convert_awq_w4a16_asym.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "cadence: nightly\nentrypoint: convert_checkpoint\nmodel: Qwen/Qwen2.5-0.5B-Instruct-AWQ\nrecipe: \"AutoAWQConverter\"\n"}

@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/llmcompressor/transformers/compression/recipes/sparse_24.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "pruning_stage:\n    obcq_modifiers:\n        SparseGPTModifier:\n            sparsity: 0.5\n            mask_structure: \"2:4\"\n            targets: [\"Linear\"]\n            ignore: [\"re:.*lm_head\"]"}

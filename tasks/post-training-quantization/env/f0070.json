@@ -1,0 +1,1 @@
+{"path": "llm-compressor/docs/key-models/kimi-k3/index.md", "language": "text", "ranges": [], "whole": false, "open": null, "code": "# Kimi K3\n\nQuantization examples for the Kimi K3 model.\n\n## Examples\n\n- [NVFP4 Example](nvfp4-example.md)\n- [FP8 Block Example](fp8-block-example.md)\n"}

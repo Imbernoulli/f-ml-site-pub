@@ -1,0 +1,1 @@
+{"path": "mopd-router/benchmarks/code_eval/coding/evalplus/tools/sanitize.py", "language": "python", "ranges": [], "whole": false, "open": null, "code": "\"\"\"This script is kept for compatibility. Use evalplus.sanitize if possible.\"\"\"\n\nfrom evalplus.sanitize import main\n\nif __name__ == \"__main__\":\n    main()\n"}

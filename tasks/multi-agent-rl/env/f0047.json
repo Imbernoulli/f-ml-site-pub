@@ -1,0 +1,1 @@
+{"path": "Mava/mava/configs/env/scenario/con-15x15x23a.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "# The config of the 15x15x23a scenario\nname: Connector-v2\ntask_name: con-15x15x23a\n\ntask_config:\n  grid_size: 15\n  num_agents: 23\n\nenv_kwargs:\n  time_limit: 225\n"}

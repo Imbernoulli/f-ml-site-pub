@@ -1,0 +1,1 @@
+{"path": "mopd-router/verl/recipe/transfer_queue/config/transfer_queue_ppo_trainer.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "hydra:\n  searchpath:\n    - file://verl/trainer/config\n\ndefaults:\n  - ppo_trainer\n  - _self_\n\n# config for TransferQueue\ntransfer_queue:\n  enable: True\n"}

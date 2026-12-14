@@ -1,0 +1,1 @@
+{"path": "supe/configs/rlpd_config.py", "language": "python", "ranges": [], "whole": false, "open": null, "code": "from configs import sac_config\n\n\ndef get_config():\n    config = sac_config.get_config()\n\n    config.num_qs = 10\n    config.num_min_qs = 2\n    config.critic_layer_norm = True\n\n    return config\n"}

@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/llmcompressor/transformers/compression/configs/weights_only_smoke_nightly.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "cadence: \"nightly\"\ntest_type: \"regression\"\nmodel_stub: \"nm-testing/tinysmokellama-3.2\"\nnew_recipe: \"tests/llmcompressor/transformers/compression/recipes/new_quant_weight.yaml\"\n"}

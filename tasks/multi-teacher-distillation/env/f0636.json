@@ -1,0 +1,1 @@
+{"path": "mopd-router/verl/tests/special_e2e/ppo_trainer/expert_parallel/qwen2moe_minimal.json", "language": "text", "ranges": [], "whole": false, "open": null, "code": "{\n    \"num_hidden_layers\": 2,\n    \"max_window_layers\": 2\n}"}

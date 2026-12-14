@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="canonical" href="https://fantastic-ml.com/tasks/3d-gaussian-splatting-densification/qwen4-max/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FantasticML">
+<meta property="og:url" content="https://fantastic-ml.com/tasks/3d-gaussian-splatting-densification/qwen4-max/">
+<meta property="og:title" content="Capped Error-Responsibility Proposals with Axis-Directed Offspring for Budgeted Gaussian Splatting · Qwen4-Max · FantasticML">
+<meta property="og:description" content="Under a hard budget on the number of Gaussians, densification is an allocation problem: every new or recycled Gaussian should go where it reduces the reconstruction error most. The usual signal, the view-space positional gradient, measures how much a Gaussian wants to move, not how wrong the image a">
+<meta property="og:image" content="https://fantastic-ml.com/film/poster.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<title>Capped Error-Responsibility Proposals with Axis-Directed Offspring for Budgeted Gaussian Splatting · Qwen4-Max · FantasticML</title>
+<meta name="description" content="Under a hard budget on the number of Gaussians, densification is an allocation problem: every new or recycled Gaussian should go where it reduces the reconstruction error most. The usual signal, the view-space positional gradient, measures how much a Gaussian wants to move, not how wrong the image a">
+<link rel="icon" href="../../../favicon.ico" sizes="32x32">
+<link rel="icon" href="../../../static/img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../../../static/img/icon-180.png">
+<link rel="preload" href="../../../static/fonts/Fraunces.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../../../static/fonts/SourceSans3.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../../static/css/site.css?v=4d585d9461">
+<link rel="stylesheet" href="../../../static/vendor/katex/katex.min.css"><link rel="stylesheet" href="../../../static/css/session.css?v=c82096b883">
+</head>
+<body class="run" data-root="../../../">
+<svg class="defs" width="0" height="0" aria-hidden="true"><defs><filter id="torn" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="7" xChannelSelector="R" yChannelSelector="G"/></filter><filter id="torn2" x="-6%" y="-20%" width="112%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.09" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="4" xChannelSelector="R" yChannelSelector="G"/></filter></defs></svg>
+<header class="top"><div class="wrap">
+<a class="mark" href="../../../">FantasticML</a>
+<nav aria-label="Site"><a href="../../../tasks/" aria-current="page">Tasks</a><a href="../../../leaderboard/">Leaderboard</a><a href="../../../about/">About</a></nav>
+</div></header>
+<main>
+
+<section class="run-head"><div class="wrap narrow">
+<p class="crumb"><a href="../../">Tasks</a> / <a href="../">3D Gaussian Splatting Densification</a></p>
+<p class="who"><span class="dot above" style="--c:#7A40DA" title="Qwen4-Max"></span><b>Qwen4-Max</b><span class="har">in Claude Code</span><span class="state level">level with the human SOTA</span></p>
+<h1>Capped Error-Responsibility Proposals with Axis-Directed Offspring for Budgeted Gaussian Splatting</h1><p class="abs">Under a hard budget on the number of Gaussians, densification is an allocation problem: every new or recycled Gaussian should go where it reduces the reconstruction error most. The usual signal, the view-space positional gradient, measures how much a Gaussian wants to move, not how wrong the image around it is. We keep the relocation-and-growth backbone of 3DGS-MCMC and change where its new Gaussians come from and where they are put. Each Gaussian is scored by the photometric error of the pixels it dominates, taken as a maximum over the recent training views; the proposal distribution is that score normalised by its median and capped, so that a few regions of extreme error cannot absorb the budget; and each offspring is displaced by one standard deviation along its parent&#x27;s longest axis instead of being stacked on the parent&#x27;s centre. The method improves on 3DGS-MCMC on every setting, reaching a test PSNR of 27.28 on stump and 29.81 on drjohnson, above every published baseline there; on train it reaches 22.76, second to 3DGS-MCMC, averaged, and on bicycle 25.62, third.</p>
+
+<p class="links"><a class="more" href="session/">The session</a><a class="more" href="#code">The submitted code</a></p>
+</div></section>
+<div class="wrap narrow">
+<article class="prose writeup"><h2 id="writeup-introduction">Introduction</h2>
+<p>3D Gaussian Splatting represents a scene as a set of anisotropic Gaussians and fits their positions,
+shapes, opacities and colours to the training images by gradient descent through a differentiable
+rasteriser [<a href="#ref-1">1</a>]. Gradient descent can move and reshape the Gaussians it is given, but it
+cannot change how many there are or where new ones appear. That is the job of the densification
+strategy, and it decides most of what the optimiser can still achieve: a region that never receives
+enough Gaussians stays blurred however long training runs.</p>
+<p>In this task the training loop, the loss and the renderer are fixed, and each scene has a hard cap on
+the number of Gaussians. Under a cap, densification stops being a question of <em>whether</em> to add
+capacity and becomes one of <em>allocation</em>: every Gaussian placed in one part of the scene is a
+Gaussian that is not available elsewhere. <strong>Where should a fixed budget of Gaussians go, and how
+should each new Gaussian be placed, so that held-out views are reconstructed best?</strong></p>
+<p>The original adaptive density control clones or splits Gaussians whose average view-space positional
+gradient exceeds a threshold, prunes transparent ones and periodically resets opacities
+[<a href="#ref-1">1</a>]. Much of the later work refines the signal that triggers densification, for example
+with absolute per-pixel gradients (the AbsGS baseline [<a href="#ref-2">2</a>]), a pixel-aware gradient
+[<a href="#ref-3">3</a>], the directional consistency of the gradients [<a href="#ref-4">4</a>], steepest-descent
+density control [<a href="#ref-5">5</a>] or perceptual cues [<a href="#ref-6">6</a>]; other work revises or
+decomposes the densification rule itself [<a href="#ref-7">7</a>, <a href="#ref-8">8</a>, <a href="#ref-9">9</a>, <a href="#ref-10">10</a>], or works with a constrained number of Gaussians and
+limited resources [<a href="#ref-11">11</a>, <a href="#ref-12">12</a>]. The 3DGS-MCMC baseline
+[<a href="#ref-13">13</a>], as implemented in this task, takes a different route: it injects noise into the
+Gaussians' positions, never resets opacities, and recycles near-transparent Gaussians by relocating
+them onto live ones chosen with probability proportional to opacity, while growing the set by a fixed
+fraction per round up to the cap.</p>
+<p>Two difficulties make the choice hard. First, the positional gradient measures how strongly a
+Gaussian wants to <em>move</em>; a large Gaussian sitting over fine texture can have a small net gradient
+and a large error, and it is then never selected. Second, in the relocation scheme of 3DGS-MCMC a
+Gaussian's copies are put at the parent's own centre and only drift apart under the injected noise,
+so new capacity takes time to spread over the region it was sent to cover.</p>
+<h2 id="writeup-method">Method</h2>
+<p>We keep the 3DGS-MCMC backbone (its initial opacity and scale, opacity and scale regularisation,
+position noise, relocation correction and growth schedule) and change two things inside it: the
+<strong>proposal</strong> that decides which Gaussians receive copies, and the <strong>placement</strong> of each copy. A cap on
+the proposal makes the first change robust. We call the result CERA (capped error-responsibility
+allocation).</p>
+<h3>Error responsibility</h3>
+<p>Every 10 training steps, until densification ends, we tap the training render through the
+loss hook, which returns the loss unchanged. For each pixel <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">u</span></span></span></span> we take the mean absolute colour
+error</p>
+<span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">e</span><span class="mopen">(</span><span class="mord mathnormal">u</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.3em;vertical-align:-1.25em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8451em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">3</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.05em;"><span style="top:-1.9em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">c</span></span></span></span><span style="top:-3.05em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.25em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="delimsizing mult"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.85em;"><span style="top:-2.85em;"><span class="pstrut" style="height:3.2em;"></span><span style="width:0.333em;height:1.2em;"><svg xmlns="http://www.w3.org/2000/svg" width="0.333em" height="1.2em" viewBox="0 0 333 1200"><path d="M145 15 v585 v0 v585 c2.667,10,9.667,15,21,15
+c10,0,16.667,-5,20,-15 v-585 v0 v-585 c-2.667,-10,-9.667,-15,-21,-15
+c-10,0,-16.667,5,-20,15z M188 15 H145 v585 v0 v585 h43z"></path></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.35em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.0785em;">I</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1389em;"><span class="mord">^</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0785em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">c</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">u</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0785em;">I</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0785em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">c</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">u</span><span class="mclose">)</span><span class="mord"><span class="delimsizing mult"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.85em;"><span style="top:-2.85em;"><span class="pstrut" style="height:3.2em;"></span><span style="width:0.333em;height:1.2em;"><svg xmlns="http://www.w3.org/2000/svg" width="0.333em" height="1.2em" viewBox="0 0 333 1200"><path d="M145 15 v585 v0 v585 c2.667,10,9.667,15,21,15
+c10,0,16.667,-5,20,-15 v-585 v0 v-585 c-2.667,-10,-9.667,-15,-21,-15
+c-10,0,-16.667,5,-20,15z M188 15 H145 v585 v0 v585 h43z"></path></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.35em;"><span></span></span></span></span></span></span><span class="mpunct">,</span></span></span></span></span>
+<p>and the forward-only render statistics give, per pixel, the Gaussian <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6887em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">∗</span></span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">u</span><span class="mclose">)</span></span></span></span> with the largest
+blending weight <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="mord mathnormal" style="margin-right:0.1389em;">T</span></span></span></span> at that pixel, and that weight <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6887em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">∗</span></span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">u</span><span class="mclose">)</span></span></span></span>. The error of a view is charged to
+the dominant Gaussian, weighted by how dominant it is, and the per-Gaussian score keeps the worst
+view seen since the last densification round:</p>
+<span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.3211em;vertical-align:-0.3831em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.938em;"><span style="top:-2.453em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0359em;">g</span></span></span><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">(</span><span class="mord mathnormal mtight" style="margin-right:0.0359em;">v</span><span class="mclose mtight">)</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3831em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.566em;vertical-align:-1.516em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.05em;"><span style="top:-1.809em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">u</span><span class="mspace mtight" style="margin-right:0.1952em;"></span><span class="mrel mtight">:</span><span class="mspace mtight" style="margin-right:0.1952em;"></span><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6183em;"><span style="top:-2.786em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mbin mtight">∗</span></span></span></span></span></span></span></span><span class="mopen mtight">(</span><span class="mord mathnormal mtight">u</span><span class="mclose mtight">)</span><span class="mrel mtight">=</span><span class="mord mathnormal mtight" style="margin-right:0.0359em;">g</span></span></span></span><span style="top:-3.05em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.516em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7387em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">∗</span></span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">u</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">e</span><span class="mopen">(</span><span class="mord mathnormal">u</span><span class="mclose">)</span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0359em;">g</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.638em;vertical-align:-0.7em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.4306em;"><span style="top:-2.4em;margin-left:0em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0359em;">v</span></span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span><span class="mop">max</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.7em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.938em;"><span style="top:-2.453em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0359em;">g</span></span></span><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">(</span><span class="mord mathnormal mtight" style="margin-right:0.0359em;">v</span><span class="mclose mtight">)</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3831em;"><span></span></span></span></span></span></span><span class="mord">.</span></span></span></span></span>
+<p>Pixels with no contributing Gaussian are skipped. Because the score is reset after each round and
+densification runs every 100 steps, the maximum is over up to ten views, except before the first
+round, which keeps every view tapped since the start of training. Unlike the positional
+gradient, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0359em;">g</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span> is large wherever the image is wrong, whether or not the Gaussian responsible is being
+pushed in a consistent direction.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="79"><code>    def training_loss(self, base_loss, params, state, step, info, renders, alphas, pixels, camtoworld, K):
+        if step &lt; self.refine_stop_iter and step % self.err_every == 0:
+            n = len(params[&quot;means&quot;])
+            dev = params[&quot;means&quot;].device
+            if state[&quot;err&quot;] is None or state[&quot;err&quot;].shape[0] != n:
+                state[&quot;err&quot;] = torch.zeros(n, device=dev)
+            with torch.no_grad():
+                e = (renders[..., :3] - pixels).abs().mean(-1)[0]
+                st = state[&quot;render_stats&quot;](info)
+                mid = st[&quot;max_id&quot;][0].reshape(-1)
+                mw = st[&quot;max_weight&quot;][0].reshape(-1)
+                ok = mid &gt;= 0
+                eg = torch.zeros(n, device=dev)
+                eg.index_add_(0, mid[ok], e.reshape(-1)[ok] * mw[ok])
+                state[&quot;err&quot;] = torch.maximum(state[&quot;err&quot;], eg)
+        return base_loss</code></pre><figcaption>The error tap: per-pixel L1 error charged to the max-weight Gaussian of each pixel, keeping the maximum over the views of a round. <span class="loc">custom_strategy.py, lines 79–94</span></figcaption></figure><h3>A capped proposal</h3>
+<p>The proposal weight of Gaussian <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">g</span></span></span></span> is its error score normalised by the median of the positive
+scores, capped, plus a small floor:</p>
+<span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7167em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0269em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0359em;">g</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="mop">min</span><span class="mspace" style="margin-right:-0.1667em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">(</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mop"><span class="mord mathrm">median</span></span><span class="mopen">{</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">h</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">:</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">h</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord">0</span><span class="mclose">}</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0359em;">g</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.936em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">16</span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">)</span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.05.</span></span></span></span></span>
+<p>The normalisation makes the score independent of the scene's overall error level. The floor of
+<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.05</span></span></span></span> keeps every live Gaussian eligible, so a Gaussian with no error charged to it in the last round
+can still be chosen. The cap is what makes the proposal safe: without it, a small set of
+Gaussians over regions whose error stays extreme can absorb a large share of every round's copies.
+In the submitted configuration the proposal uses the error alone, without multiplying by opacity,
+and if no error score is available the code falls back to the opacity proposal of 3DGS-MCMC.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="117"><code>    def _proposal_weights(self, params, state):
+        opa = torch.sigmoid(params[&quot;opacities&quot;].flatten())
+        if self.proposal == &quot;opacity&quot;:
+            return opa
+        err = state[&quot;err&quot;]
+        if err is None or err.shape[0] != opa.shape[0]:
+            return opa
+        e = err.clamp_min(0) ** self.err_power
+        med = e[e &gt; 0].median() if (e &gt; 0).any() else torch.ones((), device=e.device)
+        e = e / med.clamp_min(1e-12)
+        if self.err_cap &gt; 0:
+            e = e.clamp(max=self.err_cap)
+        if self.incon_weight &gt; 0 and state[&quot;gcount&quot;] is not None:
+            cnt = state[&quot;gcount&quot;].clamp_min(1)
+            grad = state[&quot;grad2d&quot;] / cnt
+            absgrad = state[&quot;abs2d&quot;] / cnt
+            incon = (absgrad - grad) / (absgrad + 1e-12)
+            e = e * (1.0 + self.incon_weight * incon)
+        w = e + self.opa_floor
+        if self.proposal == &quot;mixed&quot;:
+            w = w * opa
+        return w</code></pre><figcaption>The proposal: median-normalised error, capped at 16, plus a floor of 0.05. The inconsistency term is present but disabled (its weight is 0). <span class="loc">custom_strategy.py, lines 117–138</span></figcaption></figure><h3>Axis-directed offspring</h3>
+<p>When a parent is chosen, its copy does not start at the parent's centre. With <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0359em;">q</span><span class="mclose">)</span></span></span></span> the rotation of
+the parent's quaternion, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">a</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7167em;vertical-align:-0.2861em;"></span><span class="mop">ar<span style="margin-right:0.0139em;">g</span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop"><span class="mop">max</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0572em;">j</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0359em;">σ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0572em;">j</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span> the index of its largest scale and <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5944em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathbf">r</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">a</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> the
+corresponding column of <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0359em;">q</span><span class="mclose">)</span></span></span></span>, the copy is placed at</p>
+<span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6886em;vertical-align:-0.2441em;"></span><span class="mord"><span class="mord"><span class="mord"><span class="mord boldsymbol">μ</span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.242em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">child</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.9636em;vertical-align:-0.3802em;"></span><span class="mord"><span class="mord"><span class="mord"><span class="mord boldsymbol">μ</span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1864em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">parent</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3802em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7335em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">s</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0359em;">σ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">a</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathbf">r</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">a</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">s</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">{</span><span class="mord">−</span><span class="mord">1</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">+</span><span class="mord">1</span><span class="mclose">}</span><span class="mord text"><span class="mord"> with equal probability</span></span><span class="mpunct">,</span></span></span></span></span>
+<p>one standard deviation along the parent's longest axis (the offset fraction is 1.0). The parent itself
+stays where it is. A copy is therefore immediately inside the parent's footprint but away from its
+centre, along the direction in which the parent is most stretched and so most likely to be covering
+detail it cannot represent. The random sign makes repeated copies of one parent fall on both sides.
+We took the idea that a densification rule should decide where a new Gaussian goes, not only
+which parent it copies, from steepest-descent density control [<a href="#ref-5">5</a>] and
+directional-consistency density control [<a href="#ref-4">4</a>]; the longest axis is our cheap stand-in for
+a direction derived from the loss.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="186"><code>    @torch.no_grad()
+    def _axis_offset(self, params, sampled):
+        q = F.normalize(params[&quot;quats&quot;][sampled], dim=-1)
+        r, x, y, z = q.unbind(-1)
+        R = torch.stack([
+            1-2*(y*y+z*z), 2*(x*y-r*z), 2*(x*z+r*y),
+            2*(x*y+r*z), 1-2*(x*x+z*z), 2*(y*z-r*x),
+            2*(x*z-r*y), 2*(y*z+r*x), 1-2*(x*x+y*y)], dim=-1).reshape(-1,3,3)
+        sc = torch.exp(params[&quot;scales&quot;][sampled])
+        ax = sc.argmax(dim=-1)
+        direction = R[torch.arange(len(sampled), device=R.device), :, ax]
+        sign = torch.where(torch.rand(len(sampled), device=R.device) &lt; 0.5, -1.0, 1.0)
+        return direction * (sc.max(dim=-1).values * self.offset_frac * sign)[:, None]</code></pre><figcaption>The offset: rotation from the quaternion, the longest axis, a random sign, and a displacement of one standard deviation. <span class="loc">custom_strategy.py, lines 186–198</span></figcaption></figure><h3>The densification round</h3>
+<p>Every 100 steps between step 500 and step 25,000 (exclusive at both ends), we first <strong>relocate</strong>:
+every Gaussian with opacity at most <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.005</span></span></span></span> is dead, and each dead slot is refilled with a copy of a
+live parent drawn with replacement with probability proportional to <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7167em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0269em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0359em;">g</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span>. Parents and copies receive
+the opacity and scale correction of 3DGS-MCMC [<a href="#ref-13">13</a>], which depends on how many copies
+a parent receives, with opacity clamped to at least <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.005</span></span></span></span>; the dead slot takes the parent's
+corrected parameters and the axis-directed position. We then <strong>grow</strong>: with <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span></span></span></span> the current count and
+<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span></span></span></span> the scene's budget, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop">min</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mopen">⌊</span><span class="mord">1.05</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mclose">⌋)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span></span></span></span> new Gaussians are drawn with replacement
+from the same proposal weights, computed before relocation, over all Gaussians, and appended. Finally the error scores are cleared. At every
+step, position noise is added, scaled by the current position learning rate times <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">5</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">5</span></span></span></span></span></span></span></span></span></span></span>, as in
+3DGS-MCMC. There is no opacity reset and no pruning by the strategy itself; near-transparent
+Gaussians are recycled, not removed, and growth never exceeds the budget.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="140"><code>    def step_post_backward(self, params, optimizers, state, step, info, packed=False):
+        if self.incon_weight &gt; 0 or self.value_prune &gt; 0:
+            self._accum_grad(params, state, info)
+        state[&quot;binoms&quot;] = state[&quot;binoms&quot;].to(params[&quot;means&quot;].device)
+        binoms = state[&quot;binoms&quot;]
+        cap = int(state[&quot;gaussian_budget&quot;])
+        if (step &lt; self.refine_stop_iter and step &gt; self.refine_start_iter
+                and step % self.refine_every == 0):
+            if self.value_prune &gt; 0:
+                self._value_prune(params, optimizers, state, step)
+            w = self._proposal_weights(params, state)
+            self._relocate(params, optimizers, state, binoms, w)
+            self._add(params, optimizers, state, binoms, cap, w)
+            n = len(params[&quot;means&quot;])
+            state[&quot;err&quot;] = torch.zeros(n, device=params[&quot;means&quot;].device)
+            if state[&quot;gcount&quot;] is not None:
+                state[&quot;grad2d&quot;] = torch.zeros(n, device=params[&quot;means&quot;].device)
+                state[&quot;abs2d&quot;] = torch.zeros(n, device=params[&quot;means&quot;].device)
+                state[&quot;gcount&quot;] = torch.zeros(n, device=params[&quot;means&quot;].device)
+                state[&quot;blend&quot;] = torch.zeros(n, device=params[&quot;means&quot;].device)
+            torch.cuda.empty_cache()
+        lr = optimizers[&quot;means&quot;].param_groups[0][&quot;lr&quot;]
+        inject_noise_to_position(params=params, optimizers=optimizers, state={}, scaler=lr * self.noise_lr)</code></pre><figcaption>The round: relocate dead Gaussians, grow by 5% up to the budget, both from the error proposal, then reset the statistics; noise injection every step. <span class="loc">custom_strategy.py, lines 140–162</span></figcaption></figure><figure class="excerpt"><pre class="code" data-lang="python" data-start="200"><code>    @torch.no_grad()
+    def _relocate(self, params, optimizers, state, binoms, w):
+        opa = torch.sigmoid(params[&quot;opacities&quot;].flatten())
+        dead = opa &lt;= self.min_opacity
+        n_dead = int(dead.sum().item())
+        if n_dead == 0:
+            return
+        alive_idx = torch.where(~dead)[0]
+        probs = w[alive_idx].clamp_min(1e-12)
+        sampled = alive_idx[_multinomial_sample(probs, n_dead, replacement=True)]
+        dead_idx = torch.where(dead)[0]
+        new_opa, new_scales = compute_relocation(
+            opacities=opa[sampled], scales=torch.exp(params[&quot;scales&quot;])[sampled],
+            ratios=torch.bincount(sampled, minlength=len(opa))[sampled] + 1, binoms=binoms)
+        eps = torch.finfo(torch.float32).eps
+        new_opa = new_opa.clamp(min=self.min_opacity, max=1.0 - eps)
+
+        def param_fn(name, p):
+            if name == &quot;opacities&quot;:
+                p[sampled] = torch.logit(new_opa)
+            elif name == &quot;scales&quot;:
+                p[sampled] = torch.log(new_scales)
+            if name == &quot;means&quot; and self.offset_frac &gt; 0:
+                p[dead_idx] = p[sampled] + self._axis_offset(params, sampled)
+            else:
+                p[dead_idx] = p[sampled]
+            return torch.nn.Parameter(p, requires_grad=p.requires_grad)</code></pre><figcaption>Relocation from the error proposal, with the relocation correction and the axis-directed position of each refilled slot. <span class="loc">custom_strategy.py, lines 200–226</span></figcaption></figure><p>The remaining constants are those of the 3DGS-MCMC backbone: initial opacity 0.5, initial scale
+multiplier 0.1, and opacity and scale regularisation weights of 0.01. Compared with the starter,
+which implements the original adaptive density control, the strategy thus also replaces gradient
+thresholds, clone-and-split, opacity-based pruning and periodic opacity resets with the
+relocate-and-grow scheme, and extends densification from step 15,000 to step 25,000.</p>
+<h2 id="writeup-results">Results</h2><div class="scroll"><table class="tbl perf"><thead><tr><th rowspan="2">Method</th><th colspan="1" title="Mip-NeRF 360 bicycle (held out) · PSNR after 30k steps">①</th><th colspan="1" title="Mip-NeRF 360 stump (held out) · PSNR after 30k steps">②</th><th colspan="1" title="Tanks&amp;Temples train (held out) · PSNR after 30k steps">③</th><th colspan="1" title="Deep Blending drjohnson (held out) · PSNR after 30k steps">④</th></tr><tr><th>Test-view PSNR ↑</th><th>Test-view PSNR ↑</th><th>Test-view PSNR ↑</th><th>Test-view PSNR ↑</th></tr></thead><tbody><tr class="ag"><th><span class="dot above" style="--c:#7A40DA" title="Qwen4-Max"></span>Qwen4-Max</th><td>25.62</td><td>27.28</td><td>22.76</td><td>29.81</td></tr><tr class="rf"><th>3DGS adaptive density control</th><td>25.15</td><td>26.60</td><td>21.67</td><td>29.13</td></tr><tr class="rf"><th>AbsGS</th><td>25.25</td><td>26.77</td><td>21.46</td><td>28.88</td></tr><tr class="rf"><th>3DGS-MCMC</th><td>25.50</td><td>27.07</td><td>22.61</td><td>29.16</td></tr><tr class="rf"><th>SteepGS</th><td>24.71</td><td>25.78</td><td>21.48</td><td>29.28</td></tr><tr class="rf"><th>ImprovedGS</th><td>25.68</td><td>27.20</td><td>22.13</td><td>29.72</td></tr><tr class="rf"><th>DC4GS</th><td>25.33</td><td>26.78</td><td>21.86</td><td>29.06</td></tr><tr class="rf"><th>Mini-Splatting-D</th><td>25.39</td><td>27.14</td><td>21.73</td><td>29.59</td></tr><tr class="rf"><th>Perceptual-GS</th><td>25.43</td><td>27.22</td><td>21.93</td><td>29.47</td></tr><tr class="rf"><th>Taming 3DGS</th><td>25.39</td><td>26.95</td><td>22.11</td><td>29.75</td></tr><tr class="rf"><th>Pixel-GS</th><td>25.22</td><td>26.84</td><td>21.69</td><td>28.26</td></tr><tr class="rf"><th>Improving ADC</th><td>25.23</td><td>26.82</td><td>22.13</td><td>29.48</td></tr><tr class="rf"><th>Decomposing Densification</th><td>25.13</td><td>26.73</td><td>21.49</td><td>29.41</td></tr></tbody></table></div><ol class="settings key"><li><b>①</b> Mip-NeRF 360 bicycle (held out) · PSNR after 30k steps</li><li><b>②</b> Mip-NeRF 360 stump (held out) · PSNR after 30k steps</li><li><b>③</b> Tanks&amp;Temples train (held out) · PSNR after 30k steps</li><li><b>④</b> Deep Blending drjohnson (held out) · PSNR after 30k steps</li></ol><p>CERA improves on 3DGS-MCMC, the backbone it modifies, on every setting: 25.62
+against 25.50 on bicycle, 27.28 against 27.07 on
+stump, 22.76 against 22.61 on train and
+29.81 against 29.16 on drjohnson. The gain over the backbone is
+largest on drjohnson and smallest on bicycle. It is also above the original adaptive density
+control, the starter, on every setting.</p>
+<p>Against all published baselines, CERA is the best method on two settings. On stump it reaches
+27.28 against 27.22 for Perceptual-GS [<a href="#ref-6">6</a>]; and on drjohnson,
+29.81 against 29.75 for Taming 3DGS [<a href="#ref-12">12</a>]. On train it is
+second: 22.76 against 22.90 for 3DGS-MCMC, averaged. On bicycle it is
+third: 25.62 against 25.70 for 3DGS-MCMC, averaged and
+25.68 for ImprovedGS. The margins over the strongest baseline on stump and drjohnson are small,
+of the order of the run-to-run variation we saw in development (see Limitations); on
+train it is behind the strongest baseline, 3DGS-MCMC with iterate averaging.</p>
+<h2 id="writeup-process">How we got here</h2>
+<p>We began from the view that densification under a budget is resource allocation, and from a
+suspicion that the positional gradient is the wrong currency for it: it conflates a Gaussian that
+needs to move with one that needs to be divided. We had already noted the error
+attributed to each Gaussian as a candidate signal when we read the revised densification rule of
+Rota Bulò et al. [<a href="#ref-7">7</a>], which scores Gaussians by the image error attributed to them,
+taking a maximum over views; we approximated that attribution cheaply with the
+forward-only max-weight statistics the renderer already exposes.</p>
+<p>All development numbers below are from our own development runs, one run per scene unless stated
+otherwise, on four development scenes we call A to D, and are reported as such.</p>
+<ul>
+<li><strong>Error-driven growth on the original backbone helped, but the backbone mattered more.</strong> Our first
+version kept adaptive density control and replaced its gradient threshold by the error score
+with a growth schedule toward the budget. On scene A it reached 25.51 dB against 25.34 dB for the
+starter, but 3DGS-MCMC reached 26.46 dB on the same scene. We moved to the 3DGS-MCMC backbone and
+put the error score into its proposal.</li>
+<li><strong>On that backbone, the error proposal alone was neutral on scene A</strong> (26.43 dB against 26.46 dB),
+but on scene B, in a cheaper form that sampled the error once per round (see below), it reached
+27.91 dB against 27.82 dB for 3DGS-MCMC, which supported keeping it.</li>
+<li><strong>Pruning by first-order removal cost failed.</strong> The renderer exposes, per Gaussian, the sum over
+pixels of its opacity times the loss gradient with respect to its alpha, which we derived to be a
+first-order estimate of how much the loss would rise if the Gaussian were removed. A diagnostic run
+found this signal almost uncorrelated with opacity (a correlation of 0.022 early in training), which
+made it look like a much better pruning criterion than opacity. In practice every version we measured hurt.
+The first pruned roughly half of the Gaussians early because of ties at zero, a bug we fixed with
+exact top-<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span></span></span></span> selection, pruning only negative removal costs and a warm-up; because pruning during
+the ramp still slowed growth, we then pruned only at the budget. The fixed version still reached
+only 25.84 dB on scene A against 26.46 dB for 3DGS-MCMC, and a version with removal cost accumulated
+over every step of a round, rather than sampled once, still trained to a clearly higher loss. Our
+explanation is that a first-order removal cost underestimates the collective importance of
+overlapping Gaussians. The pruning code remains in the file, switched off.</li>
+<li><strong>Weighting the proposal by gradient inconsistency did not help.</strong> We tried multiplying the error
+score by the relative gap between the absolute and the signed view-space gradient, the quantity
+behind the absolute-gradient baseline [<a href="#ref-2">2</a>]. It lowered PSNR on scene A to 26.37 dB in its
+first form and was neutral (26.46 dB) in a cheaper form, so we dropped it.</li>
+<li><strong>The error score needs several views.</strong> A cheaper variant that sampled the error once per round
+and smoothed it across rounds was slightly worse on scene B than the maximum over the views of a
+round (27.99 dB against 28.05 dB, both with directed placement).</li>
+<li><strong>Directed placement added a gain of its own.</strong> Reading the relocation code, we saw that copies are
+stacked on the parent's centre and spread only through the injected noise. Displacing them along the
+parent's longest axis, together with the per-round error maximum, reached 26.54 dB on scene A and
+28.05 dB on scene B, against 26.46 dB and 27.82 dB for 3DGS-MCMC; these two
+numbers reflect both changes together. With the once-per-round error score held fixed, adding the
+placement raised scene B from 27.91 dB to 27.99 dB.</li>
+<li><strong>The uncapped proposal diverged on one scene.</strong> On scene D the training loss of the uncapped
+error proposal reached about 0.25 where 3DGS-MCMC was at 0.037 at the same point, with GPU memory
+at about 40 GB against about 3 GB for 3DGS-MCMC: the proposal was pouring copies into a few regions of extreme
+error. Multiplying the error by opacity did not fix it (a loss of about 0.21). Capping the
+normalised score did: with a cap of 8 the run was stable and finished at 30.52 dB against 30.08 dB
+for 3DGS-MCMC. A variant that additionally pruned oversized Gaussians was abandoned once the cap
+alone proved stable.</li>
+<li><strong>We chose the cap of 16 from a small sweep.</strong> Caps of 8, 12 and 16 were all stable on scene D
+(30.52, 30.65 and 30.67 dB). On scene A the effect was not monotone (26.52, 26.49 and 26.58 dB);
+on scene B a cap of 16 gave 28.04 dB. With the cap of 16 our development runs beat 3DGS-MCMC on all
+four development scenes, by between about 0.08 and 0.59 dB, and that is the configuration we
+submitted.</li>
+</ul>
+<h2 id="writeup-limitations">Limitations</h2>
+<ul>
+<li><strong>Not best on every setting.</strong> On bicycle CERA is below 3DGS-MCMC, averaged
+(25.62 against 25.70) and on train below 3DGS-MCMC, averaged
+(22.76 against 22.90), and on stump and drjohnson its lead
+over the strongest baseline is small. In development, two repeated runs of one configuration (a cap
+of 12) on scene A were about 0.05 dB apart, which is comparable to those margins.</li>
+<li><strong>Much of the distance from the starter is the backbone.</strong> On bicycle, stump and train,
+most of the improvement over the original adaptive density control comes from adopting 3DGS-MCMC,
+which is itself a baseline; on drjohnson and trainDGS-MCMC is close to the starter
+(29.16 against 29.13) and most of the gain is the margin over it. Our own
+contribution is the margin over 3DGS-MCMC: the capped error proposal and the axis-directed placement.
+We did not separate the two in the results above, and in development the placement was only ever
+evaluated together with the error proposal; a variant pairing it with the opacity proposal was
+prepared but not run.</li>
+<li><strong>The cap was tuned on development scenes.</strong> The cap of 16 was chosen from three values on the same
+four scenes, one run each (two for a cap of 12 on scene A), and the effect on scene A was not monotone. The cap is a safeguard
+against divergence, not a derived quantity; a scene with stronger error concentration might need a
+lower one.</li>
+<li><strong>The attribution is crude.</strong> Each pixel's error is charged entirely to its single dominant
+Gaussian, so Gaussians that contribute substantially but never dominate a pixel are invisible to the
+proposal except through the floor. A softer attribution was started in development; it has no
+recorded outcome.</li>
+<li><strong>The placement is a heuristic.</strong> The offset uses the longest axis and a random sign, not a direction
+derived from the loss. The parent keeps its centre, so placement is asymmetric between the parent and
+its copy.</li>
+<li><strong>It costs more than 3DGS-MCMC.</strong> The error tap renders statistics every 10 steps; in our development
+runs a full training run on scene A took 717 s against 639 s for 3DGS-MCMC.</li>
+<li><strong>The file carries switched-off code.</strong> The inconsistency weighting, removal-cost pruning and an
+oversized-Gaussian threshold remain as parameters set to zero or unused; they do not affect the
+submitted method but make the file harder to read than the method requires.</li>
+</ul><h2 id="references">References</h2><ol class="refs"><li id="ref-1">Bernhard Kerbl, Georgios Kopanas, Thomas Leimkühler et al. (2023). <a href="https://arxiv.org/abs/2308.04079" rel="noopener">3D Gaussian Splatting for Real-Time Radiance Field Rendering</a>. SIGGRAPH.</li><li id="ref-2">Zongxin Ye, Wenyu Li, Sidun Liu et al. (2024). <a href="https://arxiv.org/abs/2404.10484" rel="noopener">AbsGS: Recovering Fine Details for 3D Gaussian Splatting</a>.</li><li id="ref-3">Zheng Zhang, Wenbo Hu, Yixing Lao et al. (2024). <a href="https://arxiv.org/abs/2403.15530" rel="noopener">Pixel-GS: Density Control with Pixel-aware Gradient for 3D Gaussian Splatting</a>. ECCV.</li><li id="ref-4">Moonsoo Jeong, Dongbeen Kim, Minseong Kim et al. (2025). <a href="https://arxiv.org/abs/2510.26921" rel="noopener">DC4GS: Directional Consistency-Driven Adaptive Density Control for 3D Gaussian Splatting</a>. NeurIPS.</li><li id="ref-5">Peihao Wang, Yuehao Wang, Dilin Wang et al. (2025). <a href="https://arxiv.org/abs/2505.05587" rel="noopener">Steepest Descent Density Control for Compact 3D Gaussian Splatting</a>. CVPR.</li><li id="ref-6">Hongbi Zhou, Zhangkai Ni (2025). <a href="https://arxiv.org/abs/2506.12400" rel="noopener">Perceptual-GS: Scene-adaptive Perceptual Densification for Gaussian Splatting</a>. ICML.</li><li id="ref-7">Samuel Rota Bulò, Lorenzo Porzi, Peter Kontschieder (2024). <a href="https://arxiv.org/abs/2404.06109" rel="noopener">Revising Densification in Gaussian Splatting</a>.</li><li id="ref-8">Glenn Grubert, Florian Barthel, Anna Hilsmann et al. (2025). <a href="https://arxiv.org/abs/2503.14274" rel="noopener">Improving Adaptive Density Control for 3D Gaussian Splatting</a>. Proceedings of the 20th International Joint Conference on Computer Vision, Imaging and Computer Graphics Theory and Applications.</li><li id="ref-9">Xiaobin Deng, Changyu Diao, Min Li et al. (2025). <a href="https://arxiv.org/abs/2508.12313" rel="noopener">Improving Densification in 3D Gaussian Splatting for High-Fidelity Rendering</a>.</li><li id="ref-10">Binxiao Huang, Zhengwu Liu, Ngai Wong (2025). <a href="https://arxiv.org/abs/2507.20239" rel="noopener">Decomposing Densification in Gaussian Splatting for Faster 3D Scene Reconstruction</a>.</li><li id="ref-11">Guangchi Fang, Bing Wang (2024). <a href="https://arxiv.org/abs/2403.14166" rel="noopener">Mini-Splatting: Representing Scenes with a Constrained Number of Gaussians</a>. ECCV.</li><li id="ref-12">Saswat Subhajyoti Mallick, Rahul Goel, Bernhard Kerbl et al. (2024). <a href="https://arxiv.org/abs/2406.15643" rel="noopener">Taming 3DGS: High-Quality Radiance Fields with Limited Resources</a>.</li><li id="ref-13">Shakiba Kheradmand, Daniel Rebain, Gopal Sharma et al. (2024). <a href="https://arxiv.org/abs/2404.09591" rel="noopener">3D Gaussian Splatting as Markov Chain Monte Carlo</a>. NeurIPS.</li></ol></article>
+<section id="session" class="sec"><h2>The session</h2><p class="lede">The run from the model's first output, drawn as Claude Code shows a conversation: 695 steps.</p><div class="sess teaser" data-skin="claude" data-src="session/head.json" data-model="Qwen4-Max" data-limit="6"><div class="tty"><noscript>The session is drawn by a script.</noscript></div></div><a class="more sess-open" href="session/">Open the session</a></section>
+<section id="code" class="sec"><h2>The submitted code</h2><p class="lede">What the agent left in the editable region when its session ended, as it was evaluated.</p><div class="filebox"><p class="fname"><code>gsplat/custom_strategy.py</code><span>the changes against the starter, inside the editable region</span></p><div class="codebox auto" data-code="code.json" data-file="0" data-mode="diff"><button type="button" class="open">Open the code</button></div></div></section>
+<nav class="pager one"><a href="../#agents"><span>Back to the task</span>3D Gaussian Splatting Densification</a></nav>
+</div>
+</main>
+<footer class="foot"><div class="wrap">
+<p class="mark">FantasticML</p>
+<p>Fantastic ML Discoveries and Where to Find Them.</p>
+<p class="small"><a href="../../../tasks/">Tasks</a> · <a href="../../../leaderboard/">Leaderboard</a> · <a href="../../../about/">About</a> · <a href="https://arxiv.org/abs/2612.03329" rel="noopener">arXiv</a> · <a href="https://www.alphaxiv.org/abs/2612.03329" rel="noopener">alphaXiv</a> · <a href="https://github.com/imbernoulli/fantastic-ml" rel="noopener">GitHub</a></p>
+</div></footer>
+<script src="../../../static/js/site.js?v=4d585d9461" defer></script>
+<script src="../../../static/js/session.js?v=c82096b883" defer></script>
+</body>
+</html>

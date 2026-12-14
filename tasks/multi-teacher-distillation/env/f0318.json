@@ -1,0 +1,1 @@
+{"path": "mopd-router/verl/examples/sglang_multiturn/config/interaction_config/gsm8k_interaction_config.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "interaction:\n  - name: \"gsm8k\"\n    class_name: \"verl.interactions.gsm8k_interaction.Gsm8kInteraction\"\n    config: {}"}

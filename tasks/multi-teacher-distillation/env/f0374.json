@@ -1,0 +1,1 @@
+{"path": "mopd-router/verl/recipe/collabllm/config/agent.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "- name: collabllm_agent\n  _target_: recipe.collabllm.collabllm_agent_loop.CollabLLMAgentLoop\n"}

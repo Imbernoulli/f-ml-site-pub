@@ -1,0 +1,1 @@
+{"path": "moe-lm/moe_lm/__init__.py", "language": "python", "ranges": [], "whole": false, "open": null, "code": "\"\"\"moe_lm: a fixed mixture-of-experts decoder, its training stream, default\noptimizer recipe and trusted trainer, with plugin hooks (see train.py).\"\"\"\n"}

@@ -1,0 +1,1 @@
+{"path": "bpnet-lite/docs/_templates/class.rst", "language": "text", "ranges": [], "whole": false, "open": null, "code": "{{ fullname }}\n{{ underline }}\n\n.. currentmodule:: {{ module }}\n\n.. autoclass:: {{ objname }}\n\n   {% block methods %}\n   .. automethod:: __init__\n   {% endblock %}\n"}

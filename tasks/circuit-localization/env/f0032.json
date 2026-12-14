@@ -1,0 +1,1 @@
+{"path": "mib-explanation/MIB-causal-variable-track/CausalAbstraction/.gitignore", "language": "text", "ranges": [], "whole": false, "open": null, "code": "__pycache__\ncontent/\nresults/\nlogs/\n\nrun_baseline.sh\n"}

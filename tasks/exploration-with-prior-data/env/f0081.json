@@ -1,0 +1,1 @@
+{"path": "supe/supe/types.py", "language": "python", "ranges": [], "whole": false, "open": null, "code": "from typing import Any, Dict, Union\n\nimport numpy as np\n\nDataType = Union[np.ndarray, Dict[str, \"DataType\"]]\nPRNGKey = Any\n"}

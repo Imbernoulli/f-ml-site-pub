@@ -1,0 +1,1 @@
+{"path": "llm-compressor/src/llmcompressor/modifiers/pruning/sparsegpt/__init__.py", "language": "python", "ranges": [], "whole": false, "open": null, "code": "# ruff: noqa\n\nfrom .base import SparseGPTModifier\n\n__all__ = [\"SparseGPTModifier\"]\n"}

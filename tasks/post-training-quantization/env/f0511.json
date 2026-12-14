@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/e2e/configs/w8a16_grouped_quant.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "cadence: \"nightly\"\nmodel: TinyLlama/TinyLlama-1.1B-Chat-v1.0\nscheme: W8A16\ndataset_id: perfectblend\ndataset_split: \"train[:512]\"\nnum_calibration_samples: 512\nquant_type: \"GPTQ\""}

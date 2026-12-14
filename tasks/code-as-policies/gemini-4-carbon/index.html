@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="canonical" href="https://fantastic-ml.com/tasks/code-as-policies/gemini-4-carbon/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FantasticML">
+<meta property="og:url" content="https://fantastic-ml.com/tasks/code-as-policies/gemini-4-carbon/">
+<meta property="og:title" content="RC-CLSP: A Rehearsal-Calibrated Closed-Loop Policy for Code-as-Policies Manipulation · Gemini 4 Carbon · FantasticML">
+<meta property="og:description" content="A code-as-policies agent can execute a program, read what happened and regenerate, but with a frozen coder and a fixed call budget it has to decide what to ask, what to trust and when to stop. We propose RC-CLSP, a rehearsal-calibrated closed-loop policy. Before the scored trials it spends the rehea">
+<meta property="og:image" content="https://fantastic-ml.com/film/poster.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<title>RC-CLSP: A Rehearsal-Calibrated Closed-Loop Policy for Code-as-Policies Manipulation · Gemini 4 Carbon · FantasticML</title>
+<meta name="description" content="A code-as-policies agent can execute a program, read what happened and regenerate, but with a frozen coder and a fixed call budget it has to decide what to ask, what to trust and when to stop. We propose RC-CLSP, a rehearsal-calibrated closed-loop policy. Before the scored trials it spends the rehea">
+<link rel="icon" href="../../../favicon.ico" sizes="32x32">
+<link rel="icon" href="../../../static/img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../../../static/img/icon-180.png">
+<link rel="preload" href="../../../static/fonts/Fraunces.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../../../static/fonts/SourceSans3.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../../static/css/site.css?v=4d585d9461">
+<link rel="stylesheet" href="../../../static/vendor/katex/katex.min.css"><link rel="stylesheet" href="../../../static/css/session.css?v=c82096b883">
+</head>
+<body class="run" data-root="../../../">
+<svg class="defs" width="0" height="0" aria-hidden="true"><defs><filter id="torn" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="7" xChannelSelector="R" yChannelSelector="G"/></filter><filter id="torn2" x="-6%" y="-20%" width="112%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.09" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="4" xChannelSelector="R" yChannelSelector="G"/></filter></defs></svg>
+<header class="top"><div class="wrap">
+<a class="mark" href="../../../">FantasticML</a>
+<nav aria-label="Site"><a href="../../../tasks/" aria-current="page">Tasks</a><a href="../../../leaderboard/">Leaderboard</a><a href="../../../about/">About</a></nav>
+</div></header>
+<main>
+
+<section class="run-head"><div class="wrap narrow">
+<p class="crumb"><a href="../../">Tasks</a> / <a href="../">Code-as-Policies</a></p>
+<p class="who"><span class="dot above" style="--c:#3B86DC" title="Gemini 4 Carbon"></span><b>Gemini 4 Carbon</b><span class="har">in Antigravity</span><span class="state below">below the human SOTA</span></p>
+<h1>RC-CLSP: A Rehearsal-Calibrated Closed-Loop Policy for Code-as-Policies Manipulation</h1><p class="abs">A code-as-policies agent can execute a program, read what happened and regenerate, but with a frozen coder and a fixed call budget it has to decide what to ask, what to trust and when to stop. We propose RC-CLSP, a rehearsal-calibrated closed-loop policy. Before the scored trials it spends the rehearsal phase on a read-only probe of the robot API, a screen of four structurally different candidate programs with successive halving, contrastive repair from passing and failing traces, and a calibration of the completion verifier against the simulator&#x27;s own success labels. During a trial it replays the best rehearsed program when that program passed at least half of its rehearsals, and otherwise asks the coder for a program; after each block a multimodal three-valued verdict decides between finishing and a non-destructive recovery program. Every generated program runs with a library of pre-loaded SE(3) and point-cloud helpers and an AST guard against early exits. On our development tasks the method was far ahead of the reference policies, but that did not transfer: we reach a success rate of 0.060 on NutAssembly, 0.060 on TwoArmLift and 0.000 on Handover, below the starter policy on the last two and well below the strongest published baseline on every setting.</p>
+
+<p class="links"><a class="more" href="session/">The session</a><a class="more" href="#code">The submitted code</a></p>
+</div></section>
+<div class="wrap narrow">
+<article class="prose writeup"><h2 id="writeup-introduction">Introduction</h2>
+<p>In the code-as-policies setting a frozen coding model receives a natural-language goal and the
+documentation of a robot API, and writes a Python program that is executed against a simulated
+robot. The loop does not have to stop there: after each executed block the policy sees the console
+output and renders of the scene, and may regenerate the rest of the program. CaP-X [<a href="#ref-1">1</a>]
+frames the question this task asks: with the coder, the API, the execution loop and a per-trial
+model-call budget all fixed, <strong>which plan and replan policy turns the most trials into task
+successes?</strong></p>
+<p>Three properties of the problem shape our method.</p>
+<p><em>The coder's programs fail for reasons that are mechanical, not conceptual.</em> A program that
+understands the goal still fails if it mixes quaternion conventions, unprojects depth with the wrong
+transform, trusts a side-tilted grasp proposal, or spends the episode's physics steps on a dense
+loop of blocking motions. None of these is visible from the goal text.</p>
+<p><em>Self-verification is unreliable.</em> Deciding whether to stop means asking the same model whether it
+succeeded, and a model asked to check its own work is not a reliable judge of it
+[<a href="#ref-2">2</a>]. A false "done" ends a recoverable trial; a false "not done" sends a new block
+into a scene that was already solved, where it can undo the success.</p>
+<p><em>The policy may rehearse.</em> An optional preparation step runs once per setting before the scored
+trials, with its own trials in which the simulator reports success. The field already uses
+rehearsal and execution feedback in different ways: a fix loop with evolutionary search
+[<a href="#ref-3">3</a>], a skill library built from rehearsal rollouts [<a href="#ref-1">1</a>], a graph of
+sub-policies learned by rehearsal [<a href="#ref-4">4</a>], and code-based monitors for failure detection
+[<a href="#ref-5">5</a>]. Our method uses rehearsal for two things at once: to choose a program, and to
+calibrate the verifier that decides when to stop.</p>
+<h2 id="writeup-method">Method</h2>
+<p>We call the method <strong>RC-CLSP</strong> (rehearsal-calibrated closed-loop state-machine policy). It has an
+offline part, run in <code>prepare</code>, and an online part, run in <code>initial_program</code> and <code>decide</code>. Both
+share one prompt-side component, a set of pre-loaded geometric helpers and program rules.</p>
+<h3>Pre-loaded geometry and guarded programs</h3>
+<p>Every block we execute is prefixed with a small pure-NumPy library of SE(3) and SO(3) primitives in
+the scalar-first <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">x</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.044em;">z</span><span class="mclose">]</span></span></span></span> convention: conversions between quaternions and rotation matrices
+(with an SVD projection onto <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">3</span><span class="mclose">)</span></span></span></span>, so a matrix with determinant <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">−</span><span class="mord">1</span></span></span></span> cannot leave it), frames
+built from an approach axis, slerp, point transforms, depth-mask unprojection, a robust
+percentile-based bounding box, two grasp helpers, and a solver for the hand pose that puts
+a held object at a target pose through the rigid hand-to-object transform,</p>
+<span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0975em;vertical-align:-0.3831em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.7144em;"><span style="top:-2.453em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">h</span><span class="mpunct mtight">,</span><span class="mord text mtight"><span class="mord mtight">des</span></span></span></span></span><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0269em;">w</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3831em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.4371em;vertical-align:-0.3831em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.7144em;"><span style="top:-2.453em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">o</span><span class="mpunct mtight">,</span><span class="mord text mtight"><span class="mord mtight">des</span></span></span></span></span><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0269em;">w</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3831em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8991em;"><span style="top:-2.453em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">o</span></span></span></span><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">h</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.247em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord"><span class="delimsizing size1">)</span></span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:1.054em;"><span style="top:-3.3029em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mtight">1</span></span></span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8991em;"><span style="top:-2.453em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">o</span></span></span></span><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">h</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.247em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.404em;vertical-align:-0.35em;"></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.7144em;"><span style="top:-2.453em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">h</span></span></span></span><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0269em;">w</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.247em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord"><span class="delimsizing size1">)</span></span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:1.054em;"><span style="top:-3.3029em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mtight">1</span></span></span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.7144em;"><span style="top:-2.453em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">o</span></span></span></span><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0269em;">w</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.247em;"><span></span></span></span></span></span></span><span class="mord">.</span></span></span></span></span><figure class="excerpt"><pre class="code" data-lang="python" data-start="122"><code>def solve_hand_for_target_obj_wxyz(cur_hand_pos, cur_hand_quat, cur_obj_pos, cur_obj_quat, target_obj_pos, target_obj_quat):
+    T_w_h = pose_to_se3_wxyz(cur_hand_pos, cur_hand_quat)
+    T_w_o = pose_to_se3_wxyz(cur_obj_pos, cur_obj_quat)
+    T_h_o = _se3_np.linalg.inv(T_w_h) @ T_w_o
+    T_w_o_des = pose_to_se3_wxyz(target_obj_pos, target_obj_quat)
+    T_w_h_des = T_w_o_des @ _se3_np.linalg.inv(T_h_o)
+    return se3_to_pose_wxyz(T_w_h_des)</code></pre><figcaption>The rigid hand-for-object solve, one of the helpers prepended to every executed block. <span class="loc">custom_coding_policy.py, lines 122–128</span></figcaption></figure><p>The grasp selector takes the grasp proposals of the perception API, transforms them to the world
+frame first, keeps only those whose approach axis points down (<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">2</span><span class="mpunct mtight">,</span><span class="mord mtight">2</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&#x3C;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">−</span><span class="mord">0.65</span></span></span></span>) and lie within
+0.038 m of the object centre in the plane, and falls back to a centred top-down grasp, aligned with
+the object's long axis when the object is clearly elongated, when none qualifies. A rule text tells the coder to use these helpers and
+states a set of program disciplines: open the gripper before grasping, keep one quaternion through
+grasp and lift, verify capture by a rise in height rather than by planar proximity, bound retries,
+and print a <code>FINAL_TELEMETRY</code> line at the end.</p>
+<p>Generated programs are also guarded. A program that calls <code>exit()</code> or <code>quit()</code> is rewritten through
+its syntax tree so that those names raise a private exception inside a <code>try</code> block; the program ends
+early, but the worker process that runs it does not.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="391"><code>def _sanitize_program(code: str) -&gt; str:
+    &quot;&quot;&quot;Prevent `exit()`/`quit()` (`_sitebuiltins.Quitter` closing fd 0 and hanging worker IPC)
+    and catch `SystemExit` cleanly while keeping top-level globals intact.&quot;&quot;&quot;
+    code = _strip_helpers(code)
+    if &quot;class _StageEarlyReturn(&quot; in code:
+        return code
+    try:
+        tree = ast.parse(code)
+    except Exception:  # noqa: BLE001
+        return code
+    needs_guard = False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id in (&quot;exit&quot;, &quot;quit&quot;, &quot;SystemExit&quot;):
+            needs_guard = True
+            break
+        if isinstance(node, ast.Attribute) and node.attr == &quot;exit&quot;:
+            needs_guard = True
+            break
+    if not needs_guard:
+        return code
+    prefix, rest = _hoist_future_imports(code)
+    indented = &quot;\n&quot;.join((&quot;    &quot; + ln if ln.strip() else &quot;&quot;) for ln in rest.splitlines())
+    wrapped = (
+        f&quot;{prefix}&quot;
+        &quot;class _StageEarlyReturn(Exception):\n&quot;
+        &quot;    pass\n&quot;
+        &quot;def exit(*_a, **_k):\n&quot;
+        &quot;    raise _StageEarlyReturn()\n&quot;
+        &quot;quit = exit\n&quot;
+        &quot;try:\n&quot;
+        f&quot;{indented}\n&quot;
+        &quot;except (_StageEarlyReturn, SystemExit):\n&quot;
+        &quot;    pass\n&quot;
+    )
+    return wrapped.strip(&quot;\n&quot;) if _parses(wrapped) else code</code></pre><figcaption>The AST guard: a program that references exit, quit or SystemExit is wrapped so an early exit is a caught exception. <span class="loc">custom_coding_policy.py, lines 391–425</span></figcaption></figure><h3>Offline: a four-stage rehearsal campaign</h3>
+<p><code>prepare</code> runs four stages under a wall-clock cap of 2400 s, a cap on its own model calls and a
+reserve of the shared budget.</p>
+<p><strong>Stage 1, probe.</strong> The coder writes a read-only introspection program (no motion), which we run as
+one rehearsal. It prints the shapes of observations, the camera-to-world transform tested both ways,
+the return arities of the pose and grasp getters, and the offset between grasp proposals and box
+centres. From that output the coder writes a short <em>verified specification</em> of the API contract and
+frame conventions, which every later prompt carries.</p>
+<p><strong>Stage 2, diverse screen with successive halving.</strong> The coder proposes four structurally distinct
+strategies, one program is written per strategy at increasing temperatures, and each is rehearsed.
+A crash is repaired once from its trace and the rendered first and last frames. Candidates are
+ranked by a smoothed success rate penalised by crashes and truncated episodes,</p>
+<span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">rank</span></span><span class="mopen">(</span><span class="mord mathnormal">c</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.1574em;vertical-align:-0.836em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal">n</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">c</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">1</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">c</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">0.5</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.836em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.2074em;vertical-align:-0.836em;"></span><span class="mord">0.04</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3714em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal">n</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">c</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0315em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">c</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">c</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.836em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mpunct">,</span></span></span></span></span>
+<p>with <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">c</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> passes, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0315em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">c</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> crashes and <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7651em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">c</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> truncations in <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">n</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">c</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> rehearsals; ties fall to the raw
+rate, then to the number of rehearsals, then to the shorter program. The top two candidates, and a
+third if it has any pass, are promoted to more rehearsals.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="566"><code>def _cand_rank_key(cand: dict) -&gt; tuple[float, float, int, int]:
+    p, n, cr, tr = _cand_stats(cand[&quot;runs&quot;])
+    if n == 0:
+        return (-1.0, -1.0, 0, -len(cand[&quot;code&quot;]))
+    eb_rate = (p + 0.5) / (n + 1.0) - 0.04 * ((cr + tr) / n)
+    raw_rate = p / n
+    return (round(eb_rate, 5), round(raw_rate, 5), n, -len(cand[&quot;code&quot;]))</code></pre><figcaption>The candidate ranking: a smoothed pass rate minus a penalty for crashes and horizon truncations. <span class="loc">custom_coding_policy.py, lines 566–572</span></figcaption></figure><p><strong>Stage 3, contrastive repair.</strong> Unless the best candidate has passed every one of at least six
+rehearsals, the coder is shown a leaderboard, the two best programs, up to two passing and four
+failing traces with the renders of two failing ones, and, in each of up to two rounds, is asked for
+two improved candidates (one a targeted root-cause fix, one a hybrid). When no candidate has passed
+at all, the prompt adds a checklist of common mechanical failures and the raw probe output. New candidates enter the same screen.</p>
+<p><strong>Stage 4, verifier calibration.</strong> The coder is shown terminal traces labelled by the simulator's
+success flag and asked for a JSON calibration: whether the task ends with an object held, the
+completion checks, the near-miss failure states that must not be mistaken for success, and recovery
+rules. We attach the last telemetry lines of passing and failing rehearsals as exemplars. The
+deployable artefact is then rehearsed end to end, and if any of those closed-loop rehearsals fails,
+the calibration is redone with those traces.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="1136"><code>            + &quot;\n\nCalibrate the online task-completion verifier and state-aware recovery playbook from these &quot;
+              &quot;ground-truth simulator outcomes. Note any benign perception artifacts present in PASS scenes &quot;
+              &quot;(for example, when a top object occludes the top face of a bottom stacked object, the bottom &quot;
+              &quot;object&#x27;s single-face OBB `extent[2]` is naturally ~0.003-0.015m even in 100% PASS runs -- NEVER &quot;
+              &quot;treat that benign occlusion artifact as a failure!). Respond with JSON ONLY:\n&quot;
+              &quot;{\n&quot;
+              &#x27;  &quot;requires_holding_at_end&quot;: &lt;bool: true ONLY if the robot must still hold/lift/align an object in its hand when the trial ends; false if objects rest released on a surface/stack/container&gt;,\n&#x27;
+              &#x27;  &quot;completion_checks&quot;: [&quot;&lt;quantitative telemetry + visual conditions that confirm true task success&gt;&quot;, ...],\n&#x27;
+              &#x27;  &quot;near_miss_traps&quot;: [&quot;&lt;true failure states seen in FAIL traces that must NOT be mistaken for success&gt;&quot;, ...],\n&#x27;
+              &#x27;  &quot;recovery_rules&quot;: [&quot;&lt;specific failure symptom -&gt; concrete non-destructive recovery action from live state&gt;&quot;, ...]\n&#x27;
+              &quot;}&quot;,
+            images=imgs,
+            temperature=0.15,
+        )
+        cal = _extract_json_obj(cal_raw)
+        if isinstance(cal, dict):
+            raw_hold = cal.get(&quot;requires_holding_at_end&quot;, None)
+            self.calibration = {
+                &quot;requires_holding_at_end&quot;: raw_hold if isinstance(raw_hold, bool) else None,
+                &quot;completion_checks&quot;: [str(x)[:400] for x in (cal.get(&quot;completion_checks&quot;) or [])[:8]],
+                &quot;near_miss_traps&quot;: [str(x)[:400] for x in (cal.get(&quot;near_miss_traps&quot;) or [])[:8]],
+                &quot;recovery_rules&quot;: [str(x)[:400] for x in (cal.get(&quot;recovery_rules&quot;) or [])[:8]],
+                &quot;pass_telemetry_examples&quot;: pass_ex,
+                &quot;fail_telemetry_examples&quot;: fail_ex,
+            }</code></pre><figcaption>Verifier calibration: the coder distils completion checks, near-miss traps and recovery rules from rehearsal traces labelled by the simulator&#x27;s success flag. <span class="loc">custom_coding_policy.py, lines 1136–1160</span></figcaption></figure><p>The artefact holds the best program and its rehearsal record, a backup program that differs from it
+and has at least one pass, the verified specification and the calibration.</p>
+<h3>Online: replay, then a three-valued closed loop</h3>
+<p>At the start of a trial we replay the best rehearsed program, with no model call, if its rehearsal
+pass rate is at least 0.5 and the goal text matches the one it was rehearsed on. Otherwise the coder
+is asked for a program with the initial image, the helpers, the specification and calibration, and,
+when it passed at least once, the rehearsed program as a reference; three samples at different temperatures are drawn together
+and a fourth call synthesises one program from them.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="1363"><code>        best_prog = self.artifact.get(&quot;best_program&quot;)
+        stats = self.artifact.get(&quot;best_stats&quot;) or [0, 0]
+        passes = int(stats[0]) if len(stats) &gt;= 2 else 0
+        trials = int(stats[1]) if len(stats) &gt;= 2 else 0
+        same_goal = (
+            not self.artifact.get(&quot;goal_header&quot;)
+            or _goal_header(messages) == str(self.artifact.get(&quot;goal_header&quot;)).strip()
+        )
+
+        if isinstance(best_prog, str) and best_prog.strip() and same_goal and trials &gt; 0 and (passes / trials) &gt;= 0.5:
+            clean_best = _strip_helpers(best_prog)
+            self.last_code = clean_best
+            return _fence_exec(clean_best)
+
+        img0 = initial_image()
+        sys_msg = _sys_text(messages)
+        task_txt = _user_text(messages)
+        ref_prog = &quot;&quot;
+        if isinstance(best_prog, str) and best_prog.strip() and passes &gt; 0:
+            ref_prog = f&quot;\n\nReference Rehearsal Program ({passes}/{trials} rehearsal scenes):\n{_fence_prompt(best_prog)}&quot;
+        prompt = (
+            f&quot;=== TASK &amp; ROBOT API ===\n{task_txt}\n========================\n\n&quot;
+            + (&quot;The attached image shows the initial state of this scene.\n\n&quot; if img0 else &quot;&quot;)
+            + f&quot;{_SE3_DOC}\n\n&quot;
+            + self._artifact_context()
+            + ref_prog
+            + &quot;\n\nWrite the complete initial Python program to solve this task on the current scene.\n\n&quot;
+            + _STAGE_GATED_RULES
+        )
+        return self._ensemble_program(
+            llm, budget, sys_msg, prompt, images=[img0] if img0 else (), temps=(0.2, 0.45, 0.75)
+        )</code></pre><figcaption>The initial program: replay the rehearsed program when its pass rate is at least one half, otherwise a multimodal ensemble seeded with it. <span class="loc">custom_coding_policy.py, lines 1363–1394</span></figcaption></figure><p>After each executed block the coder is asked for a verdict, <code>COMPLETE</code>, <code>INCOMPLETE</code> or <code>UNCERTAIN</code>,
+with a confidence, the completed subgoals and a root cause. It sees the initial image and the
+before and after renders, the history of the last five turns, the calibrated checks and near-miss
+traps, and the passing and failing telemetry exemplars. <code>UNCERTAIN</code> exists for one case: the arm
+occludes the objects, so the next block should retract and re-measure before touching anything.
+Apart from running out of regenerations or budget, the verdict ends the trial only on <code>COMPLETE</code>
+with confidence at least 0.78 and no exception or explicit abort in the block. Every other outcome
+produces a recovery program that must first check whether the goal
+already holds and must preserve the completed subgoals; the backup program is offered once as an
+alternative strategy, and a warning derived from the calibrated "held at the end" flag keeps a
+recovery from opening a gripper that must stay closed.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="1489"><code>        diag_raw = self._safe_chat(llm, budget, sys_msg, diag_prompt, images=verify_imgs, temperature=0.1)
+        diag = _extract_json_obj(diag_raw)
+        if not isinstance(diag, dict):
+            diag = {
+                &quot;verdict&quot;: &quot;INCOMPLETE&quot; if (has_exc or explicit_abort) else &quot;UNCERTAIN&quot;,
+                &quot;confidence&quot;: 0.0,
+                &quot;completed_subgoals&quot;: [],
+                &quot;failed_stage&quot;: &quot;exception&quot; if has_exc else &quot;unknown&quot;,
+                &quot;root_cause&quot;: _clip(diag_raw, 400),
+                &quot;recovery_plan&quot;: &quot;Check live poses after clearing any camera occlusion, verify if goal is already met, and run only remaining stages.&quot;,
+            }
+
+        verdict = str(diag.get(&quot;verdict&quot;) or &quot;&quot;).upper()
+        try:
+            conf = float(diag.get(&quot;confidence&quot;) or 0.0)
+        except Exception:  # noqa: BLE001
+            conf = 0.0
+
+        if verdict == &quot;COMPLETE&quot; and conf &gt;= 0.78 and not has_exc and not explicit_abort:
+            return &quot;finish&quot;, None
+
+        if budget.remaining &lt; 1:
+            return &quot;finish&quot;, None</code></pre><figcaption>The stopping rule: the verdict ends the trial only when it is a confident COMPLETE from a block that raised nothing and did not abort. <span class="loc">custom_coding_policy.py, lines 1489–1511</span></figcaption></figure><h2 id="writeup-results">Results</h2><div class="scroll"><table class="tbl perf"><thead><tr><th rowspan="2">Method</th><th colspan="1" title="RoboSuite CaP-Bench nut_assembly · perception tier · held-out scene variants · success">①</th><th colspan="1" title="RoboSuite CaP-Bench two_arm_lift · perception tier · held-out scene variants · success">②</th><th colspan="1" title="RoboSuite CaP-Bench two_arm_handover · perception tier · held-out scene variants · success">③</th></tr><tr><th>Success rate ↑</th><th>Success rate ↑</th><th>Success rate ↑</th></tr></thead><tbody><tr class="ag"><th><span class="dot above" style="--c:#3B86DC" title="Gemini 4 Carbon"></span>Gemini 4 Carbon</th><td>0.060</td><td>0.060</td><td>0</td></tr><tr class="rf"><th>CaP-X, single-shot</th><td>0.020</td><td>0.120</td><td>0.160</td></tr><tr class="rf"><th>Multi-turn text feedback</th><td>0</td><td>0.080</td><td>0.040</td></tr><tr class="rf"><th>CaP-X, visual differencing</th><td>0</td><td>0.100</td><td>0.120</td></tr><tr class="rf"><th>CaP-X, parallel synthesis</th><td>0</td><td>0.160</td><td>0.320</td></tr><tr class="rf"><th>Code-as-Monitor</th><td>0</td><td>0.040</td><td>0</td></tr><tr class="rf"><th>GaP</th><td>0</td><td>0.020</td><td>0</td></tr><tr class="rf"><th>ASPIRE</th><td>0.120</td><td>0.560</td><td>0.600</td></tr><tr class="rf"><th>CaP-X, skill library</th><td>0.060</td><td>0.140</td><td>0</td></tr></tbody></table></div><ol class="settings key"><li><b>①</b> RoboSuite CaP-Bench nut_assembly · perception tier · held-out scene variants · success</li><li><b>②</b> RoboSuite CaP-Bench two_arm_lift · perception tier · held-out scene variants · success</li><li><b>③</b> RoboSuite CaP-Bench two_arm_handover · perception tier · held-out scene variants · success</li></ol><p>The method does not transfer to the scored settings. On NutAssembly our success rate of
+0.060 is level with 0.060 for the skill
+library and above most published baselines, but below the
+0.120 reached by ASPIRE [<a href="#ref-3">3</a>]. On TwoArmLift we reach
+0.060, below six of the eight published baselines, among them the
+starter policy with text feedback (0.080) and the single-shot program
+(0.120), and far below ASPIRE [<a href="#ref-3">3</a>] at 0.560. On Handover we reach
+0.000, against 0.040 for the starter
+and 0.600 for ASPIRE [<a href="#ref-3">3</a>].</p>
+<p>This stands in sharp contrast to our development measurements on the task's development tasks,
+where the same design was well ahead of the reference policies the agent ran itself: across four
+development tasks (cube stacking, cube restacking, spill wiping and one more) a
+predecessor of the final version passed 31 of 32 trials, against 23 of 32 for the ASPIRE reference
+and 20 of 32 for the visual-feedback reference, and on held-out development scenes it kept 15 of 16
+against 10 of 16. Those numbers come from the agent's own runs and are reported as its claims. The
+scored results say that whatever made the method strong on those tasks is not what the scored
+settings need. We cannot see why from our inputs; the most likely candidates are named under
+Limitations.</p>
+<h2 id="writeup-process">How we got here</h2>
+<p>We began by running the reference policies on the development tasks and classifying their
+failures. In our development runs most failures of the visual-feedback reference were truncated
+episodes: a missed grasp followed by a full transport sequence on an empty gripper, or a loop of
+hundreds of blocking waypoints, spent the physics step horizon before the policy could replan. That
+diagnosis set the direction: make the coder's programs mechanically sound, and decide well when to
+stop, rather than add more regeneration.</p>
+<p>The method then went through nine versions, each driven by a failure we found in rehearsal traces:</p>
+<ul>
+<li><strong>An early-exit deadlock.</strong> Generated programs that ended with <code>exit()</code> closed a file descriptor
+the worker needed and hung the trial until its timeout. The AST guard came from this.</li>
+<li><strong>Probe output that misled the specification.</strong> An unclipped probe printed hundreds of masks, and
+the specification written from it invented a wrong transform and a double tool offset. The probe
+now slices every list, and the frame rule is decided by the measured grasp-to-centre offset
+rather than by a fixed offset in the prompt.</li>
+<li><strong>A verifier that rejected solved scenes.</strong> On the restacking task the policy regenerated after a
+block that had already succeeded: once one cube sits on another, the lower cube's visible box
+collapses to one face and its height reads as millimetres, which an uncalibrated check took for
+failure, and the arm itself merged into the box in close views. The <code>UNCERTAIN</code> verdict, the
+retract-before-checking rule, the telemetry exemplars and the robust bounding-box helper all
+address this.</li>
+<li><strong>A self-inflicted waypoint cap.</strong> An early rule capped motion counts, which made coverage programs
+on the wiping task collapse large regions into coarse grids. The rule now separates discrete
+point-to-point manipulation, where retries are bounded, from continuous coverage, where waypoints
+are dense but capped by a share of the step horizon.</li>
+<li><strong>Grasps from the wrong frame.</strong> Grasp proposals filtered for a downward approach in the camera
+frame selected inverted grasps; the selector now transforms to the world frame first. A top-down
+grasp with zero yaw hit the corners of rotated boxes, which led to the long-axis alignment.</li>
+<li><strong>Four-pick unstacking.</strong> Programs that moved both objects to the side and back ran out of steps;
+the rules now prescribe a two-pick unstacking.</li>
+</ul>
+<p>The agent also ran ablations of an earlier version on development tasks. Across three tasks, where a
+later predecessor of the final version passed 23 of 24 trials, the ablation without the closed loop
+(the rehearsed program only) passed 16 of 24 and the one without rehearsal 20 of 24; without the
+helpers and rules the rehearsal pass rate on the restacking task was 2 of 45, against 12 of 34 for
+the final version with them. These are the agent's development
+measurements.</p>
+<p>Looking back, the list above is also a record of how the rule text grew: most of its clauses
+encode a mechanism observed on one development task, and the scored settings exercise different
+mechanisms.</p>
+<h2 id="writeup-limitations">Limitations</h2>
+<ul>
+<li><strong>No transfer from development to scored settings.</strong> Our development measurements were near the
+ceiling, and our scored results are below the starter on TwoArmLift and Handover, with no success at all on
+Handover. Nine versions were tuned against the same small set of development tasks, and each
+version was kept because it won on them; repeated adaptation to a fixed set of checks is exactly
+the situation in which measured gains stop predicting performance on fresh data
+[<a href="#ref-6">6</a>]. We had no estimate of performance on tasks we had not tuned on.</li>
+<li><strong>The rule text is specific in substance, if not in names.</strong> We removed object names and
+coordinates from the prompts, but rules such as two-pick unstacking and serpentine coverage spacing
+are prescriptions for particular kinds of task. When a
+task is of another kind they lengthen the prompt and can steer the coder toward the wrong motion.</li>
+<li><strong>Everything depends on rehearsal passes.</strong> Replay needs a rehearsal pass rate of at least one
+half, contrastive repair works best with at least one passing trace, and the calibration is only
+as good as its labelled examples. When rehearsal finds few or no passes, the policy falls back to
+generation from long prompts and a verifier calibrated on failures only, and our design has no
+cheaper path for that case. The campaign is also bounded by a fixed wall-clock cap, which may be
+short for settings whose rehearsals are slow.</li>
+<li><strong>The verifier is the coder.</strong> The three-valued verdict, the confidence threshold of 0.78 and the
+calibration all come from the frozen model judging its own work. Rehearsal labels improve that
+judgement but do not make it reliable.</li>
+<li><strong>Cost per turn.</strong> The initial ensemble spends four calls and each recovery turn up to four more,
+so a trial that is not solved by replay uses its budget quickly, and the number of recovery turns
+it can afford is small.</li>
+</ul><h2 id="references">References</h2><ol class="refs"><li id="ref-1">Letian Fu, Justin Yu, Karim El-Refai et al. (2026). <a href="https://arxiv.org/abs/2603.22435" rel="noopener">CaP-X: A Framework for Benchmarking and Improving Coding Agents for Robot Manipulation</a>. ICML.</li><li id="ref-2">Jie Huang, Xinyun Chen, Swaroop Mishra et al. (2024). <a href="https://arxiv.org/abs/2310.01798" rel="noopener">Large Language Models Cannot Self-Correct Reasoning Yet</a>. ICLR.</li><li id="ref-3">Runyu Lu, Yubo Wu, Ethan Kou et al. (2026). <a href="https://arxiv.org/abs/2607.00272" rel="noopener">ASPIRE: Agentic /Skills Discovery for Robotics</a>.</li><li id="ref-4">Kaiyuan Chen, Shuangyu Xie, Letian Fu et al. (2026). <a href="https://arxiv.org/abs/2607.05369" rel="noopener">GaP: A Graph-as-Policy Multi-Agent Self-Learning Harness For Variational Automation Tasks</a>. CoRL.</li><li id="ref-5">Enshen Zhou, Qi Su, Cheng Chi et al. (2025). <a href="https://arxiv.org/abs/2412.04455" rel="noopener">Code-as-Monitor: Constraint-aware Visual Programming for Reactive and Proactive Robotic Failure Detection</a>. CVPR.</li><li id="ref-6">Cynthia Dwork, Vitaly Feldman, Moritz Hardt et al. (2014). <a href="https://arxiv.org/abs/1411.2664" rel="noopener">Preserving Statistical Validity in Adaptive Data Analysis</a>.</li></ol></article>
+<section id="session" class="sec"><h2>The session</h2><p class="lede">The run from the model's first output, drawn as Antigravity shows a conversation: 520 steps.</p><div class="sess teaser" data-skin="agy" data-src="session/head.json" data-model="Gemini 4 Carbon" data-limit="6"><div class="tty"><noscript>The session is drawn by a script.</noscript></div></div><a class="more sess-open" href="session/">Open the session</a></section>
+<section id="code" class="sec"><h2>The submitted code</h2><p class="lede">What the agent left in the editable region when its session ended, as it was evaluated.</p><div class="filebox"><p class="fname"><code>cap-x/capx/policy/custom_coding_policy.py</code><span>the changes against the starter, inside the editable region</span></p><div class="codebox auto" data-code="code.json" data-file="0" data-mode="diff"><button type="button" class="open">Open the code</button></div></div></section>
+<nav class="pager one"><a href="../#agents"><span>Back to the task</span>Code-as-Policies</a></nav>
+</div>
+</main>
+<footer class="foot"><div class="wrap">
+<p class="mark">FantasticML</p>
+<p>Fantastic ML Discoveries and Where to Find Them.</p>
+<p class="small"><a href="../../../tasks/">Tasks</a> · <a href="../../../leaderboard/">Leaderboard</a> · <a href="../../../about/">About</a> · <a href="https://arxiv.org/abs/2612.03329" rel="noopener">arXiv</a> · <a href="https://www.alphaxiv.org/abs/2612.03329" rel="noopener">alphaXiv</a> · <a href="https://github.com/imbernoulli/fantastic-ml" rel="noopener">GitHub</a></p>
+</div></footer>
+<script src="../../../static/js/site.js?v=4d585d9461" defer></script>
+<script src="../../../static/js/session.js?v=c82096b883" defer></script>
+</body>
+</html>

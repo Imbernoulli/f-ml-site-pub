@@ -1,0 +1,1 @@
+{"path": "wan-sparse/tests/README.md", "language": "text", "ranges": [], "whole": false, "open": null, "code": "\nPut all your models (Wan2.1-T2V-1.3B, Wan2.1-T2V-14B, Wan2.1-I2V-14B-480P, Wan2.1-I2V-14B-720P) in a folder and specify the max GPU number you want to use.\n\n```bash\nbash ./test.sh <local model dir> <gpu number>\n```\n"}

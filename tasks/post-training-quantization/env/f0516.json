@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/e2e/moe_configs/fp8_dynamic_moe.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "cadence: \"nightly\"\nmodel: Qwen/Qwen3-30B-A3B\nscheme: FP8_DYNAMIC\n"}

@@ -1,0 +1,1 @@
+{"path": "fla-prefill/.flake8", "language": "text", "ranges": [], "whole": false, "open": null, "code": "[flake8]\nmax-line-length = 127\nexclude =\n  ./.git,\n  ./docs,\n  ./build,\n  ./scripts,\n  ./venv,\n  .flake8,\n  .pre-commit-config.yaml,\n  *.pyi,\n  *.md,\n"}

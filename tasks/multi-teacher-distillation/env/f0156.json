@@ -1,0 +1,1 @@
+{"path": "mopd-router/verl/.github/dependabot.yml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "## Enabled the dependabot to check the dependencies of the project\n## Dependabot will open pull requests to update dependencies automatically\n\nversion: 2\nupdates:\n  - package-ecosystem: pip\n    directory: \"/\"\n    schedule:\n      interval: weekly"}

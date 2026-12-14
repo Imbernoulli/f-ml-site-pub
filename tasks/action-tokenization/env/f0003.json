@@ -1,0 +1,1 @@
+{"path": "minivla/experiments/robot/libero/libero_requirements.txt", "language": "text", "ranges": [], "whole": false, "open": null, "code": "imageio[ffmpeg]\nrobosuite\nbddl\neasydict\ncloudpickle\ngym\n"}

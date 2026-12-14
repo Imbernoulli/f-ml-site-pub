@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/llmcompressor/transformers/compression/configs/inputs_smoke.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "cadence: \"commit\"\ntest_type: \"regression\"\nmodel_stub: \"nm-testing/tinysmokellama-3.2\"\nnew_recipe: \"tests/llmcompressor/transformers/compression/recipes/new_quant_full.yaml\""}

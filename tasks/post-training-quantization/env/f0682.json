@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/llmcompressor/test_sentinel.py", "language": "python", "ranges": [], "whole": false, "open": null, "code": "from llmcompressor.sentinel import Sentinel\n\n\ndef test_sentinel():\n    assert Sentinel(\"MISSING\") == Sentinel(\"MISSING\")\n    assert Sentinel(\"MISSING\", \"module_one\") != Sentinel(\"MISSING\", \"module_two\")\n"}

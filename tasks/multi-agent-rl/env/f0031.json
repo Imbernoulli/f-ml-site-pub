@@ -1,0 +1,1 @@
+{"path": "Mava/mava/configs/default/rec_qmix.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "defaults:\n  - _self_\n  - logger: logger\n  - arch: anakin\n  - system: q_learning/rec_qmix\n  - network: qmix_rnn\n  - env: smax\n\nhydra:\n  searchpath:\n    - file://mava/configs\n"}

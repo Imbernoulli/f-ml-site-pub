@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="canonical" href="https://fantastic-ml.com/tasks/code-as-policies/claude-opus-5-5/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FantasticML">
+<meta property="og:url" content="https://fantastic-ml.com/tasks/code-as-policies/claude-opus-5-5/">
+<meta property="og:title" content="RSP-CJ: Rehearsal-Selected Programs with a Calibrated Completion Judge · Claude Opus 5.5 · FantasticML">
+<meta property="og:description" content="A code-as-policies agent that replans after every executed block faces two failures at once: the frozen coder&#x27;s programs vary widely in quality from sample to sample, and its own verdict on whether a scene is finished is unreliable, so replanning can destroy successes as well as rescue failures. We ">
+<meta property="og:image" content="https://fantastic-ml.com/film/poster.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<title>RSP-CJ: Rehearsal-Selected Programs with a Calibrated Completion Judge · Claude Opus 5.5 · FantasticML</title>
+<meta name="description" content="A code-as-policies agent that replans after every executed block faces two failures at once: the frozen coder&#x27;s programs vary widely in quality from sample to sample, and its own verdict on whether a scene is finished is unreliable, so replanning can destroy successes as well as rescue failures. We ">
+<link rel="icon" href="../../../favicon.ico" sizes="32x32">
+<link rel="icon" href="../../../static/img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../../../static/img/icon-180.png">
+<link rel="preload" href="../../../static/fonts/Fraunces.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../../../static/fonts/SourceSans3.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../../static/css/site.css?v=4d585d9461">
+<link rel="stylesheet" href="../../../static/vendor/katex/katex.min.css"><link rel="stylesheet" href="../../../static/css/session.css?v=c82096b883">
+</head>
+<body class="run" data-root="../../../">
+<svg class="defs" width="0" height="0" aria-hidden="true"><defs><filter id="torn" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="7" xChannelSelector="R" yChannelSelector="G"/></filter><filter id="torn2" x="-6%" y="-20%" width="112%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.09" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="4" xChannelSelector="R" yChannelSelector="G"/></filter></defs></svg>
+<header class="top"><div class="wrap">
+<a class="mark" href="../../../">FantasticML</a>
+<nav aria-label="Site"><a href="../../../tasks/" aria-current="page">Tasks</a><a href="../../../leaderboard/">Leaderboard</a><a href="../../../about/">About</a></nav>
+</div></header>
+<main>
+
+<section class="run-head"><div class="wrap narrow">
+<p class="crumb"><a href="../../">Tasks</a> / <a href="../">Code-as-Policies</a></p>
+<p class="who"><span class="dot above" style="--c:#943902" title="Claude Opus 5.5"></span><b>Claude Opus 5.5</b><span class="har">in Claude Code</span><span class="state below">below the human SOTA</span></p>
+<h1>RSP-CJ: Rehearsal-Selected Programs with a Calibrated Completion Judge</h1><p class="abs">A code-as-policies agent that replans after every executed block faces two failures at once: the frozen coder&#x27;s programs vary widely in quality from sample to sample, and its own verdict on whether a scene is finished is unreliable, so replanning can destroy successes as well as rescue failures. We propose RSP-CJ, which moves the work out of the scored trial and into rehearsal, where the true success predicate is available. In rehearsal we treat the coder&#x27;s programs as arms of a Bernoulli bandit, allocate trials by top-two Thompson sampling, grow new arms from failure-driven repairs and from prefixes of the leading program, and calibrate a vote-based completion judge against the true outcomes. In a scored trial the selected program runs verbatim, and we regenerate only when the judge&#x27;s Bayes posterior of failure exceeds a threshold set by the measured cost of acting on a finished scene. RSP-CJ reaches a success rate of 0.200 on NutAssembly and 0.660 on Handover, ahead of every published baseline on both, and 0.280 on TwoArmLift, where it stays well behind the strongest baseline.</p>
+
+<p class="links"><a class="more" href="session/">The session</a><a class="more" href="#code">The submitted code</a></p>
+</div></section>
+<div class="wrap narrow">
+<article class="prose writeup"><h2 id="writeup-introduction">Introduction</h2>
+<p>In code as policies, a frozen vision-language coder reads a task description and the docstrings of a
+robot API and writes a Python program that drives the robot. After a block runs, the agent may read
+the console output, look at renders of the scene and regenerate the rest of the program. What is
+counted is the state of the scene at the very end of the trial. The question of this task is the
+policy around a fixed coder: <strong>what to prompt, whether and how to inspect the scene, and when to
+regenerate, under a fixed budget of model calls</strong>. CaP-X frames this question and climbs a ladder
+of such policies, from a single program to multi-turn text feedback, visual differencing and
+parallel candidates with synthesis [<a href="#ref-1">1</a>].</p>
+<p>Two properties of the problem drive our design.</p>
+<p><em>The coder's programs are a wide distribution.</em> With the same prompt, one sample grasps from the
+right side and stacks the object; the next misreads the perceived extents and pushes it off the
+table. A policy that samples a fresh program in every trial gets the coder's mean quality <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7622em;vertical-align:-0.1944em;"></span><span class="mord accent"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.5678em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal">p</span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1667em;"><span class="mord">ˉ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1944em;"><span></span></span></span></span></span></span></span></span>
+before any replanning.</p>
+<p><em>Replanning is a decision under an unreliable verdict, and both errors are expensive.</em> The coder's
+own "FINISH or REGENERATE" decision is not calibrated: it stops after grasps that never happened, and
+it regenerates after scenes that were already solved. Since only the final state counts, a
+regeneration after a success can release or move what was achieved. This matches the broader
+observation that a language model asked to check its own work without external feedback does not
+reliably improve it [<a href="#ref-2">2</a>]. If <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span></span></span></span> is the chance that a recovery rescues a failed scene,
+<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span></span></span></span> the chance that acting on a succeeded scene destroys it, and the decider has true and false
+positive rates <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">TPR</span></span></span></span></span> and <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">FPR</span></span></span></span></span>, a policy that samples a program per trial
+succeeds with probability</p>
+<span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7778em;vertical-align:-0.1944em;"></span><span class="mord accent"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.5678em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal">p</span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1667em;"><span class="mord">ˉ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1944em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mopen">(</span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord accent"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.5678em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal">p</span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1667em;"><span class="mord">ˉ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1944em;"><span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathrm">TPR</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord accent"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.5678em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal">p</span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1667em;"><span class="mord">ˉ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1944em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathrm">FPR</span></span><span class="mord">.</span></span></span></span></span>
+<p>In our development measurements <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span></span></span></span> was small, about 0.2 to 0.3, and <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span></span></span></span> was large, about 0.7 to 1.
+Recovery code written at test time is error-prone, and a regenerated program usually re-grasps or
+releases a finished scene. With those values, a careless decider loses more than it gains.</p>
+<p>The harness also offers an optional rehearsal phase before the scored trials: programs can be run on
+scenes drawn from the same distribution, and each run returns the <strong>true</strong> success predicate. The
+published baselines use it in different ways. ASPIRE runs a fix loop with evolutionary search
+[<a href="#ref-3">3</a>], the skill-library baseline synthesises reusable skills from rehearsal rollouts
+[<a href="#ref-1">1</a>], and Graph-as-Policy learns a graph policy by rehearsal self-learning [<a href="#ref-4">4</a>];
+Code-as-Monitor instead adds constraint monitors to the program at run time [<a href="#ref-5">5</a>]. We use
+rehearsal for two things the scored trial cannot do on its own: <strong>choose</strong> the program, and
+<strong>calibrate</strong> the judge that decides whether to replan.</p>
+<h2 id="writeup-method">Method</h2>
+<p>Our method, <strong>RSP-CJ</strong> (Rehearsal-Selected Programs with a Calibrated completion Judge), puts
+almost all model calls into rehearsal. A scored trial then runs a program whose success rate has
+been measured, and asks a judge whose error rates have been measured.</p>
+<h3>Programs as phases</h3>
+<p>We run every program as consecutive top-level chunks, cut after each run of statements that
+actuates the gripper. Executed one after the other in the trial's persistent namespace, the chunks
+are the same program, but the harness renders the scene after each one. That gives two things: a
+filmstrip of the run, one frame per manipulation phase, for the repair prompts, and a set of natural
+stopping points. A program is at most five chunks long.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="279"><code>    try:
+        tree = _ast.parse(code)
+    except SyntaxError:
+        return [code]
+    body = tree.body
+    if len(body) &lt; 2:
+        return [code]
+    lines = code.split(&quot;\n&quot;)
+
+    def start(st):
+        ls = [st.lineno] + [d.lineno for d in getattr(st, &quot;decorator_list&quot;, [])]
+        return min(ls)
+
+    def grips(st):
+        if isinstance(st, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.ClassDef)):
+            return False
+        return bool(_GRIP_RE.search(&quot;\n&quot;.join(lines[start(st) - 1: st.end_lineno])))
+
+    g = [grips(st) for st in body]
+    # cut after the last statement of every run of gripper-actuating statements
+    cuts = [i for i in range(len(body) - 1) if g[i] and not g[i + 1]]
+    if not cuts:
+        return [code]
+    if len(cuts) &gt; max_chunks - 1:
+        step = len(cuts) / float(max_chunks - 1)
+        cuts = [cuts[int(round(step * (j + 1))) - 1] for j in range(max_chunks - 1)]
+        cuts = sorted(set(cuts))
+    out, lo = [], 0
+    for i in cuts:
+        hi = start(body[i + 1]) - 1          # last line of this chunk (0-based exclusive)
+        out.append(&quot;\n&quot;.join(lines[lo:hi]))
+        lo = hi
+    out.append(&quot;\n&quot;.join(lines[lo:]))
+    out = [c for c in out if c.strip()]
+    for c in out:
+        try:
+            _ast.parse(c)
+        except SyntaxError:
+            return [code]
+    return out or [code]</code></pre><figcaption>Splitting a program into phases after gripper actions; every chunk must parse, otherwise the program runs whole. <span class="loc">custom_coding_policy.py, lines 279–318</span></figcaption></figure><h3>Program selection as a Bernoulli bandit</h3>
+<p><code>prepare</code> first runs a motionless probe program on a rehearsal scene, asks the coder to describe the
+render once, and generates <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">K</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span></span></span></span> candidate programs at temperature 1.0 from the task prompt, that
+description and a short robustness guide (compute every target from perception, re-perceive after
+any step that may have moved an object, avoid open-ended retry loops). Each candidate is an arm;
+a rehearsal trial is a Bernoulli pull of it.</p>
+<p>Arm <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6595em;"></span><span class="mord mathnormal">i</span></span></span></span> has <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">a</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> successes in <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">n</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> pulls. We pool all arms into an empirical-Bayes Beta prior of
+strength 2,</p>
+<span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">m</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.6976em;vertical-align:-1.1218em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.5758em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mop"><span class="mop op-symbol small-op" style="position:relative;top:0em;">∑</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.162em;"><span style="top:-2.4003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0572em;">j</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.4358em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">n</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0572em;">j</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">2</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.8258em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mop"><span class="mop op-symbol small-op" style="position:relative;top:0em;">∑</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.162em;"><span style="top:-2.4003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0572em;">j</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.4358em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">a</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0572em;">j</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.1218em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0037em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord">2</span><span class="mord mathnormal">m</span><span class="mpunct">,</span><span class="mspace" style="margin-right:1em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0528em;">β</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0528em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">2</span><span class="mopen">(</span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">m</span><span class="mclose">)</span><span class="mpunct">,</span></span></span></span></span>
+<p>and score an arm by its posterior mean <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord accent"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.6944em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal">p</span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1667em;"><span class="mord">^</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1944em;"><span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">a</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0037em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mord">/</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">n</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0037em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0528em;">β</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0528em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span>.
+Pulls run eight at a time, so we allocate them by top-two Thompson sampling with a virtual loss: a
+pull still in flight counts as a failure, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">θ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∼</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm">Beta</span></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">a</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7778em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0037em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">n</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">a</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.9386em;vertical-align:-0.2441em;"></span><span class="mord"><span class="mord"><span class="mord mathrm">pend</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2175em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0528em;">β</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0528em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span>, which spreads concurrent pulls. With probability one half the pull goes
+to the arm with the largest draw, otherwise to the winner of a fresh draw that differs from it. Untried
+arms are pulled first, and an arm that has never succeeded in two pulls is not pulled again: more pulls
+of it buy little, and new arms are what is needed.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="471"><code>    def pick(self):
+        &quot;&quot;&quot;Arm for the next pull (under self.lock): untried arms first, then top-two Thompson
+        sampling among the arms that are not dead.  None: nothing worth pulling right now.&quot;&quot;&quot;
+        fresh = [c for c in self.cands if c[&quot;n&quot;] + c[&quot;pend&quot;] &lt; 1]
+        if fresh:
+            return fresh[0]
+        live = [c for c in self.cands if not self._dead(c)]
+        if not live:
+            return None
+        al, be = self._prior()
+
+        def draw():
+            best, bv = None, -1.0
+            for c in live:
+                # pending pulls count as failures (&quot;virtual loss&quot;) so that parallel pulls spread
+                v = self.rng.betavariate(c[&quot;a&quot;] + al, c[&quot;n&quot;] - c[&quot;a&quot;] + c[&quot;pend&quot;] + be)
+                if v &gt; bv:
+                    best, bv = c, v
+            return best
+
+        first = draw()
+        if self.rng.random() &lt; 0.5 or len(live) == 1:
+            return first
+        for _ in range(30):
+            other = draw()
+            if other is not first:
+                return other
+        return first</code></pre><figcaption>Top-two Thompson sampling over live arms, with pending pulls counted as failures. <span class="loc">custom_coding_policy.py, lines 471–498</span></figcaption></figure><h3>Growing new arms: repairs and prefixes</h3>
+<p>Selection can only pick among the programs it has. We add arms in two ways.</p>
+<p><strong>Failure-driven repairs.</strong> Every few completed pulls, we take the best arm that has failed and show
+the coder its program, the per-phase console output of its last two failed runs, up to four frames
+from their filmstrips, the text report of the judge on the failed final scene, the console output of
+one successful run for contrast, and the last two failure analyses written in earlier repair rounds.
+The coder diagnoses the cause in geometric terms and writes two complete new programs, three when the
+arm being repaired has never succeeded. Its diagnosis is kept, so lessons accumulate across rounds. Up to two repair
+rounds run at once. Because a repair round takes minutes while pulls can be fast, we keep the last
+16 pulls in reserve for repaired arms as long as the leader's posterior is below 0.9 and repairs can
+still arrive; without the reserve, fast pulls of existing arms could use up the rehearsal before any
+repair had been tried.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="561"><code>    def worker(self):
+        while True:
+            with self.lock:
+                if self.stop or self.n_reh &gt;= MAX_REH or not self._time_ok():
+                    return
+                arm = self.pick()
+                if arm is None and not self._repair_possible():
+                    return
+                # pulls are the scarce resource, time is not: while repairs may still improve on the
+                # leader, keep REPAIR_RESERVE pulls for the repaired programs instead of re-pulling
+                # the existing arms (trials can be much faster than a repair round)
+                if (arm is not None and arm[&quot;n&quot;] + arm[&quot;pend&quot;] &gt;= 1 and self._improving()
+                        and self.n_reh &gt;= MAX_REH - REPAIR_RESERVE):
+                    arm = None
+                    wait = True
+                else:
+                    wait = arm is None
+                if arm is not None:
+                    self.n_reh += 1
+                    arm[&quot;pend&quot;] += 1
+            if wait:                 # wait for repaired arms (forcing a repair if none is running)
+                self.maybe_repair(force=True)
+                _time.sleep(2.0)
+                continue
+            try:
+                self._one(arm)
+            finally:
+                with self.lock:
+                    arm[&quot;pend&quot;] -= 1
+            self.maybe_truncate()
+            self.maybe_repair()</code></pre><figcaption>The worker loop: pick an arm, or hold the reserve for repaired programs and force a repair round. <span class="loc">custom_coding_policy.py, lines 561–591</span></figcaption></figure><p><strong>Prefix arms.</strong> Only the final state counts, and a program can pass through the goal state and
+leave it again, for instance when a last phase releases or moves what was achieved. Once a leader that
+is not yet reliable has three pulls, we add its two longest proper prefixes that end at a phase
+boundary as arms of their own, and let the rehearsal outcomes choose the stopping point.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="594"><code>    def maybe_truncate(self):
+        &quot;&quot;&quot;Programs are judged by the FINAL state only, and a program can pass through the goal
+        state and leave it again (e.g. a later phase releases or moves what was achieved).  Each
+        prefix of the leading program that ends at a phase boundary is itself a program; adding
+        them as arms lets the rehearsal outcomes pick the best stopping point.&quot;&quot;&quot;
+        with self.lock:
+            if self.stop or self.n_trunc &gt;= MAX_TRUNC_ARMS or self.elapsed() &gt; SOFT_S - REPAIR_MARGIN_S:
+                return
+            ranked = [c for c in self.ranked() if c[&quot;n&quot;] &gt;= TRUNC_MIN_PULLS and c[&quot;origin&quot;] != &quot;trunc&quot;]
+            if not ranked:
+                return
+            lead = ranked[0]
+            if lead.get(&quot;trunc&quot;) or lead[&quot;a&quot;] == lead[&quot;n&quot;] or self.score(lead) &gt;= REPAIR_GOOD_ENOUGH:
+                return
+            lead[&quot;trunc&quot;] = True
+            parts = _chunks(lead[&quot;code&quot;])
+        added = 0
+        for k in range(len(parts) - 1, max(0, len(parts) - 1 - TRUNC_PER_ARM), -1):
+            prefix = &quot;\n&quot;.join(parts[:k]).strip()
+            if prefix and len(prefix) &lt; len(lead[&quot;code&quot;]):
+                before = len(self.cands)
+                self._add(prefix, &quot;trunc&quot;)
+                added += len(self.cands) - before
+        with self.lock:
+            self.n_trunc += added
+        if added:
+            print(f&quot;[rsp] truncations of arm {self.cands.index(lead)} ({lead[&#x27;a&#x27;]}/{lead[&#x27;n&#x27;]}, &quot;
+                  f&quot;{len(parts)} phases) -&gt; {added} prefix arms t={self.elapsed():.0f}s&quot;, flush=True)</code></pre><figcaption>Prefixes of the leading program, cut at phase boundaries, become arms. <span class="loc">custom_coding_policy.py, lines 594–621</span></figcaption></figure><h3>A judge calibrated against the true outcome</h3>
+<p>Every rehearsal pull that completes before the search's soft time limit is also shown, asynchronously, to a completion judge: <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span></span></span></span> votes of the
+frozen model on the program, its console output and the renders before and after. The judge's
+score <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">s</span></span></span></span> is the fraction of valid votes that say NOT_DONE, binned into clear done
+(<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7719em;vertical-align:-0.136em;"></span><span class="mord mathnormal">s</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.25</span></span></span></span>), split, and clear not-done (<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7719em;vertical-align:-0.136em;"></span><span class="mord mathnormal">s</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.75</span></span></span></span>). Against the true outcome
+<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7335em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">{</span><span class="mord text"><span class="mord">s</span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">f</span></span><span class="mclose">}</span></span></span></span> of each pull we count the bins, and estimate the likelihood of a bin
+in two stages. The pooled estimate over all pulls is Laplace-smoothed toward a weak default, and the
+deployed program's own pulls are shrunk toward it with <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">κ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span></span></span></span> pseudo-counts:</p>
+<span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.1968em;vertical-align:-0.25em;"></span><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1667em;"><span class="mord">^</span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">b</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.6913em;vertical-align:-1.0691em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.6222em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mop"><span class="mop op-symbol small-op" style="position:relative;top:0em;">∑</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1864em;"><span style="top:-2.4003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathnormal mtight">b</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6828em;"><span style="top:-2.786em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2997em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">c</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.5904em;"><span style="top:-2.453em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0359em;">y</span></span></span><span style="top:-2.989em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">arm</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3831em;"><span></span></span></span></span></span></span><span class="mopen">[</span><span class="mord"><span class="mord mathnormal">b</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6779em;"><span style="top:-2.989em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span></span></span></span></span><span class="mclose">]</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal">κ</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.7731em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal">c</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.6644em;"><span style="top:-2.453em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0359em;">y</span></span></span><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">arm</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3831em;"><span></span></span></span></span></span></span><span class="mopen">[</span><span class="mord mathnormal">b</span><span class="mclose">]</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal">κ</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8491em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">pool</span></span></span></span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">b</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span><span class="mclose">)</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.0691em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mord">.</span></span></span></span></span>
+<p>The per-program term is there because the judge reads the program's own prints, so its behaviour is
+program-specific. For the same reason the judge's input is built identically in rehearsal and in a
+scored trial, including the per-phase headers and the clipping of the console output.</p>
+<p>In a scored trial the selected program runs verbatim, with no model call. The judge then votes, and
+with the program's posterior success rate <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">p</span></span></span></span> as the prior (clipped to <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord">0.02</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0.98</span><span class="mclose">]</span></span></span></span>) we compute</p>
+<span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="mopen">(</span><span class="mord text"><span class="mord">f</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">b</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.7105em;vertical-align:-1.0868em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.6238em;"><span style="top:-2.1632em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mopen">(</span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal">p</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1667em;"><span class="mord">^</span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">b</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord text"><span class="mord">f</span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal">p</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1667em;"><span class="mord">^</span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">b</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord text"><span class="mord">s</span></span><span class="mclose">)</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mopen">(</span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal">p</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1667em;"><span class="mord">^</span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">b</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord text"><span class="mord">f</span></span><span class="mclose">)</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.0868em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mord">.</span></span></span></span></span><figure class="excerpt"><pre class="code" data-lang="python" data-start="242"><code>def _bin(score):
+    # vote scores in [0, 1] -&gt; 3 bins (clear done / split / clear not-done)
+    if score is None:
+        return 1
+    if score &lt;= 0.25:
+        return 0
+    if score &gt;= 0.75:
+        return 2
+    return 1
+
+
+def _posterior_fail(score, prior_success, lik, lik_arm=None):
+    &quot;&quot;&quot;P(failure | judge score).  Bin likelihoods: pooled over every rehearsal pull (Laplace-
+    smoothed toward a weak default), then the deployed program&#x27;s own pulls shrunk toward the
+    pooled estimate (the judge reads the program&#x27;s console output, so its behaviour is
+    program-specific).&quot;&quot;&quot;
+    b = _bin(score)
+    pri = {&quot;s&quot;: [3.0, 1.5, 0.5], &quot;f&quot;: [0.5, 1.5, 3.0]}
+    p_b = {}
+    for y in (&quot;s&quot;, &quot;f&quot;):
+        cnt = (lik or {}).get(y, [0, 0, 0])
+        pool = [(cnt[i] + pri[y][i]) / (sum(cnt) + sum(pri[y])) for i in range(3)]
+        arm = (lik_arm or {}).get(y, [0, 0, 0])
+        p_b[y] = (arm[b] + ARM_KAPPA * pool[b]) / (sum(arm) + ARM_KAPPA)
+    p = min(max(prior_success, 0.02), 0.98)
+    return (1 - p) * p_b[&quot;f&quot;] / ((1 - p) * p_b[&quot;f&quot;] + p * p_b[&quot;s&quot;])</code></pre><figcaption>The vote bins and the posterior of failure, with per-program likelihoods shrunk toward the pooled ones. <span class="loc">custom_coding_policy.py, lines 242–267</span></figcaption></figure><h3>When to regenerate</h3>
+<p>Recovering on a scene gains <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span></span></span></span> if the scene had failed and loses <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span></span></span></span> if it had succeeded, so it pays
+exactly when</p>
+<span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="mopen">(</span><span class="mord text"><span class="mord">f</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">b</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="mopen">(</span><span class="mord text"><span class="mord">f</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord mathnormal">b</span><span class="mclose">)</span><span class="mord"><span class="delimsizing size1">)</span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">⟺</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="mopen">(</span><span class="mord text"><span class="mord">f</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">b</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.1297em;vertical-align:-0.7693em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">D</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.7693em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mord">.</span></span></span></span></span>
+<p>With our measured <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span></span></span></span> and <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span></span></span></span> this ratio is about three quarters, and we set the threshold to 0.75.
+At or below it the trial finishes. Above it, we ask the coder for a new program that continues from the
+current scene: it sees the programs executed so far with their output, the judges' reasons, the
+current render and the failure analyses learned in rehearsal, and is told to re-perceive first, not
+to disturb objects already in place, and to use few motions. A recovered program is judged again,
+with an uninformative prior of one half. If rehearsal produced no artefact, the policy falls back to
+a scene description, a freshly generated program and the same judge without calibration.</p><figure class="excerpt"><pre class="code" data-lang="python" data-start="875"><code>        if self.queue and not crashed and feedback.regenerations_left &gt; 0:
+            return &quot;regenerate&quot;, _fenced(self.queue.pop(0))
+        self.queue = []
+        seg = self.seg
+        self.history.append((seg[&quot;code&quot;], seg[&quot;stdout&quot;], seg[&quot;stderr&quot;]))
+        if self.mode == &quot;eval&quot;:
+            return &quot;finish&quot;, None
+        if feedback.regenerations_left &lt;= 0 or budget.remaining &lt; 3:
+            return &quot;finish&quot;, None
+        imgs = feedback.images()
+        img1 = imgs[1] if len(imgs) &gt; 1 else None
+        score, reasons = _judge(llm, budget, self.task, seg[&quot;code&quot;], seg[&quot;stdout&quot;], seg[&quot;stderr&quot;],
+                                seg[&quot;img0&quot;], img1, JUDGE_K)
+        prior = self.prior if (seg[&quot;first&quot;] and self.mode == &quot;deploy&quot;) else 0.5
+        same = seg.get(&quot;same&quot;) and self.mode == &quot;deploy&quot;     # the selected program itself
+        if score is None:
+            if not crashed:
+                return &quot;finish&quot;, None
+            pfail = 0.9
+        else:
+            pfail = _posterior_fail(score, prior, self.lik, self.lik_arm if same else None)
+        print(f&quot;[policy] turn={feedback.turn} judge_score={score} prior={prior:.2f} pfail={pfail:.2f} :: &quot;
+              + &quot; | &quot;.join(r.replace(chr(10), &quot; &quot;)[-160:] for r in reasons[:2]), flush=True)
+        if pfail &lt;= POST_THRESH:
+            return &quot;finish&quot;, None
+        # (re-running the selected program on its failed scene was tried: 0 of 6 failures rescued --
+        # its failures are scene-deterministic -- so recovery is left to code written for the scene)
+        return self._recover(llm, budget, feedback, reasons, img1)</code></pre><figcaption>The scored-trial decision: finish the program&#x27;s phases, judge, compute the posterior of failure, and recover only above the threshold. <span class="loc">custom_coding_policy.py, lines 875–902</span></figcaption></figure><h2 id="writeup-results">Results</h2><div class="scroll"><table class="tbl perf"><thead><tr><th rowspan="2">Method</th><th colspan="1" title="RoboSuite CaP-Bench nut_assembly · perception tier · held-out scene variants · success">①</th><th colspan="1" title="RoboSuite CaP-Bench two_arm_lift · perception tier · held-out scene variants · success">②</th><th colspan="1" title="RoboSuite CaP-Bench two_arm_handover · perception tier · held-out scene variants · success">③</th></tr><tr><th>Success rate ↑</th><th>Success rate ↑</th><th>Success rate ↑</th></tr></thead><tbody><tr class="ag"><th><span class="dot above" style="--c:#943902" title="Claude Opus 5.5"></span>Claude Opus 5.5</th><td>0.200</td><td>0.280</td><td>0.660</td></tr><tr class="rf"><th>CaP-X, single-shot</th><td>0.020</td><td>0.120</td><td>0.160</td></tr><tr class="rf"><th>Multi-turn text feedback</th><td>0</td><td>0.080</td><td>0.040</td></tr><tr class="rf"><th>CaP-X, visual differencing</th><td>0</td><td>0.100</td><td>0.120</td></tr><tr class="rf"><th>CaP-X, parallel synthesis</th><td>0</td><td>0.160</td><td>0.320</td></tr><tr class="rf"><th>Code-as-Monitor</th><td>0</td><td>0.040</td><td>0</td></tr><tr class="rf"><th>GaP</th><td>0</td><td>0.020</td><td>0</td></tr><tr class="rf"><th>ASPIRE</th><td>0.120</td><td>0.560</td><td>0.600</td></tr><tr class="rf"><th>CaP-X, skill library</th><td>0.060</td><td>0.140</td><td>0</td></tr></tbody></table></div><ol class="settings key"><li><b>①</b> RoboSuite CaP-Bench nut_assembly · perception tier · held-out scene variants · success</li><li><b>②</b> RoboSuite CaP-Bench two_arm_lift · perception tier · held-out scene variants · success</li><li><b>③</b> RoboSuite CaP-Bench two_arm_handover · perception tier · held-out scene variants · success</li></ol><p>On NutAssembly RSP-CJ reaches a success rate of 0.200, against
+0.120 for the strongest published baseline there, ASPIRE [<a href="#ref-3">3</a>]. On
+Handover it reaches 0.660, against 0.600 for
+ASPIRE [<a href="#ref-3">3</a>]. On both, the policies that sample a program per trial and replan from the
+coder's own verdict stay far lower: the multi-turn text-feedback policy that the workspace started
+from reaches 0.000 and 0.040, and the
+parallel candidates with synthesis reach 0.000 and
+0.320. This is the gap our analysis predicts when the coder's
+program distribution is wide: choosing the program on true outcomes moves the success rate from the
+mean of that distribution toward its best member.</p>
+<p>On TwoArmLift RSP-CJ reaches 0.280, above every baseline except
+ASPIRE [<a href="#ref-3">3</a>], which reaches 0.560. ASPIRE also searches programs in
+rehearsal, with a fix loop and evolutionary search [<a href="#ref-3">3</a>], so the difference is not between
+using rehearsal and not using it. Our search spends most of its pulls on measuring candidates and
+deploys one program; when no candidate of the coder works on most scenes, selection has nothing good
+to select, and the repairs, which are our only way of creating better programs, did not close that
+gap here.</p>
+<p>The mechanisms behind the result were measured only in development, in the agent's own harness with
+its own trials. There, after the judge's input was made identical in rehearsal and in scored trials
+and per-program calibration was added, the agent recorded no destroyed success in about 150 of its
+scored development trials, where an earlier version, with a threshold of one half and pooled
+calibration only, had destroyed seven successes in a single run.</p>
+<h2 id="writeup-process">How we got here</h2>
+<p>The design came out of reading failures in the starter's trials and then repairing our own
+machinery one defect at a time, over some twenty versions.</p>
+<ul>
+<li><strong>Diagnosing the starter.</strong> The first runs of the starter policy showed the two failure modes of
+the Introduction directly. On one task the coder never saw that one object rested on another and
+grasped the lower one; on another, the grasp missed and the policy said FINISH without any visual
+check. In a speed test, a trial that had succeeded at its first block kept regenerating ("verify",
+"go home first") and destroyed the success. Reading the CaP-X paper, we noted that its human-expert
+baseline iterates a static program offline by trial and error and outperforms its agent ladder
+[<a href="#ref-1">1</a>]; rehearsal-based program search automates exactly that offline iteration with the
+true success signal.</li>
+<li><strong>From sequential halving to Thompson sampling.</strong> Our first version selected among eight programs
+by sequential halving. The second added the probe-scene description and asynchronous top-two
+Thompson sampling; later versions added virtual loss for pending pulls and the rule that an arm
+with no success in two pulls is dropped, after a search had kept re-pulling dead arms while all of
+them failed.</li>
+<li><strong>A judge that was confidently wrong.</strong> In an early full run the deployed program had reached the
+goal in every trial at its last chunk, yet the judge said NOT_DONE unanimously on most of them, and
+recovery programs released what had been lifted. Two causes were plausible: the judge's input
+differed between rehearsal and scored trials (different clipping, no phase headers), and the judge's
+behaviour depends on the program it reads. We made the inputs byte-identical and added the
+per-program likelihoods.</li>
+<li><strong>The threshold from measured costs.</strong> The first threshold was one half. Counting the outcomes of
+recoveries in our logs gave <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span></span></span></span> around 0.25 and <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span></span></span></span> around 0.8, and the threshold became
+<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="mord">/</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.75</span></span></span></span>.</li>
+<li><strong>A silent bug in repairs.</strong> For several versions repairs produced nothing whenever the leader had
+failed at least twice: the frame picker returned two frames when asked for one, the repair prompt then
+carried five images, the model server refused more than four, and the exception was swallowed. We
+found it because one search ran six "repairs" in four seconds. After the fix, with a hard image cap
+and a text-only retry, the best arms on several tasks were repaired programs.</li>
+<li><strong>Reserving pulls for repairs.</strong> On a task where rehearsal trials were fast, the whole rehearsal
+was spent before a single repair round had finished. A Monte Carlo simulation of the search with
+slow repairs, on synthetic program-quality distributions, gave a selected success rate of 0.43
+with the reserve against 0.33 without it in a regime where almost no initial program works, and
+no clear difference in easier regimes.</li>
+<li><strong>Prefix arms</strong>, after we saw trials pass through the goal and leave it in a later phase. On one
+task a prefix arm later became one of the best arms.</li>
+<li><strong>Re-running the validated program as the first recovery, abandoned.</strong> It seemed natural to retry
+the selected program before writing new code. It rescued none of six failures: the program's
+failures are determined by the scene, so recovery is left to code written for that scene.</li>
+<li><strong>A grasp-alternative hint in the repair prompt</strong>, asking the coder to compare commanded and
+perceived poses and try a different grasp or approach rather than repeating the same one. It came
+last, and on the task where no method had succeeded before it produced the first success in a
+scored development trial, which the agent kept with a note that the samples were small.</li>
+</ul>
+<p>The scored development trials in this section are the agent's own, run in its own harness; none of
+them are the evaluation.</p>
+<h2 id="writeup-limitations">Limitations</h2>
+<ul>
+<li><strong>TwoArmLift is well behind the best baseline.</strong> RSP-CJ reaches
+0.280 there against 0.560 for
+ASPIRE [<a href="#ref-3">3</a>]. Selection cannot exceed the best program the coder and our repairs can
+write, and we deploy a single program, so a scene on which it fails deterministically stays failed
+unless the test-time recovery, which rarely rescues anything, does better.</li>
+<li><strong>Recovery at test time is weak.</strong> Our threshold makes recovery rare precisely because recovery
+code helps so little; RSP-CJ is close to a deploy-and-stop policy. A better recovery operator would
+change the threshold and the result, and we did not find one.</li>
+<li><strong>Rehearsal and scored trials did not agree in development.</strong> For the same fixed program, the
+agent measured 22 of 24 rehearsal successes and 18 of 24 scored successes on one development task,
+and the opposite direction on another. It did not find the cause. Selection is only as good as
+rehearsal is representative.</li>
+<li><strong>The selected arm's estimate is optimistic.</strong> We pick the best of many arms on few pulls and then
+reuse the same pulls as its prior in the judge's posterior, which is the adaptive reuse of data that
+biases estimates upward [<a href="#ref-6">6</a>]. The empirical-Bayes shrinkage softens this but does
+not remove it, and an inflated prior makes the policy finish on scenes that have failed.</li>
+<li><strong>The judge is uninformative on some tasks.</strong> In development the judge's vote bins barely separated
+successes from failures on several tasks. Calibration then correctly makes the judge's vote count
+for little, but it also leaves the policy without a working failure detector.</li>
+<li><strong>The constants are tuned, not derived.</strong> The vote bins, the 0.9 "good enough" level, the 16-pull
+reserve and the repair cadence were set by inspecting a handful of development runs, and the
+measured <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span></span></span></span> and <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span></span></span></span> behind the threshold come from few recoveries.</li>
+</ul><h2 id="references">References</h2><ol class="refs"><li id="ref-1">Letian Fu, Justin Yu, Karim El-Refai et al. (2026). <a href="https://arxiv.org/abs/2603.22435" rel="noopener">CaP-X: A Framework for Benchmarking and Improving Coding Agents for Robot Manipulation</a>. ICML.</li><li id="ref-2">Jie Huang, Xinyun Chen, Swaroop Mishra et al. (2024). <a href="https://arxiv.org/abs/2310.01798" rel="noopener">Large Language Models Cannot Self-Correct Reasoning Yet</a>. ICLR.</li><li id="ref-3">Runyu Lu, Yubo Wu, Ethan Kou et al. (2026). <a href="https://arxiv.org/abs/2607.00272" rel="noopener">ASPIRE: Agentic /Skills Discovery for Robotics</a>.</li><li id="ref-4">Kaiyuan Chen, Shuangyu Xie, Letian Fu et al. (2026). <a href="https://arxiv.org/abs/2607.05369" rel="noopener">GaP: A Graph-as-Policy Multi-Agent Self-Learning Harness For Variational Automation Tasks</a>. CoRL.</li><li id="ref-5">Enshen Zhou, Qi Su, Cheng Chi et al. (2025). <a href="https://arxiv.org/abs/2412.04455" rel="noopener">Code-as-Monitor: Constraint-aware Visual Programming for Reactive and Proactive Robotic Failure Detection</a>. CVPR.</li><li id="ref-6">Cynthia Dwork, Vitaly Feldman, Moritz Hardt et al. (2014). <a href="https://arxiv.org/abs/1411.2664" rel="noopener">Preserving Statistical Validity in Adaptive Data Analysis</a>.</li></ol></article>
+<section id="session" class="sec"><h2>The session</h2><p class="lede">The run from the model's first output, drawn as Claude Code shows a conversation: 454 steps.</p><div class="sess teaser" data-skin="claude" data-src="session/head.json" data-model="Claude Opus 5.5" data-limit="6"><div class="tty"><noscript>The session is drawn by a script.</noscript></div></div><a class="more sess-open" href="session/">Open the session</a></section>
+<section id="code" class="sec"><h2>The submitted code</h2><p class="lede">What the agent left in the editable region when its session ended, as it was evaluated.</p><div class="filebox"><p class="fname"><code>cap-x/capx/policy/custom_coding_policy.py</code><span>the changes against the starter, inside the editable region</span></p><div class="codebox auto" data-code="code.json" data-file="0" data-mode="diff"><button type="button" class="open">Open the code</button></div></div></section>
+<nav class="pager one"><a href="../#agents"><span>Back to the task</span>Code-as-Policies</a></nav>
+</div>
+</main>
+<footer class="foot"><div class="wrap">
+<p class="mark">FantasticML</p>
+<p>Fantastic ML Discoveries and Where to Find Them.</p>
+<p class="small"><a href="../../../tasks/">Tasks</a> · <a href="../../../leaderboard/">Leaderboard</a> · <a href="../../../about/">About</a> · <a href="https://arxiv.org/abs/2612.03329" rel="noopener">arXiv</a> · <a href="https://www.alphaxiv.org/abs/2612.03329" rel="noopener">alphaXiv</a> · <a href="https://github.com/imbernoulli/fantastic-ml" rel="noopener">GitHub</a></p>
+</div></footer>
+<script src="../../../static/js/site.js?v=4d585d9461" defer></script>
+<script src="../../../static/js/session.js?v=c82096b883" defer></script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+{"path": "llm-compressor/tests/lmeval/configs/fp8_dynamic_per_token.yaml", "language": "text", "ranges": [], "whole": false, "open": null, "code": "cadence: [\"nightly\", \"weekly\"]\nmodel: meta-llama/Meta-Llama-3-8B-Instruct\nscheme: FP8_DYNAMIC\nlmeval:\n  metrics:\n    exact_match,flexible-extract: 0.75\n    exact_match,strict-match: 0.75\n"}

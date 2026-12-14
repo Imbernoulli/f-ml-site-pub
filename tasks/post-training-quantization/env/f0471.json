@@ -1,0 +1,1 @@
+{"path": "llm-compressor/src/llmcompressor/transformers/__init__.py", "language": "python", "ranges": [], "whole": false, "open": null, "code": "\"\"\"\nTools for integrating LLM Compressor with transformers training flows.\n\"\"\"\n\n# ruff: noqa\n\n# (import order matters for circular import avoidance)\nfrom .utils import *\nfrom .data import TextGenerationDataset\n"}

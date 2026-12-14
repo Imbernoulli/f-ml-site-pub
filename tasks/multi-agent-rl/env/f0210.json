@@ -1,0 +1,1 @@
+{"path": "Mava/commitlint.config.js", "language": "text", "ranges": [], "whole": false, "open": null, "code": "module.exports = {\n    extends: ['@commitlint/config-conventional']\n}\n"}

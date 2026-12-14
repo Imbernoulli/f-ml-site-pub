@@ -1,0 +1,1 @@
+{"path": "llm-compressor/docs/key-models/hy-v3/index.md", "language": "text", "ranges": [], "whole": false, "open": null, "code": "# HY-V3\n\nQuantization examples for Tencent's HY-V3 (Hy3) sparse MoE model.\n\n- [NVFP4 + FP8 Example](nvfp4-fp8-example.md)\n"}

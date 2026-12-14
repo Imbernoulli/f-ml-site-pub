@@ -1,0 +1,1 @@
+{"path": "Mava/.dockerignore", "language": "text", "ranges": [], "whole": false, "open": null, "code": ".dockerignore\n\n.DS_Store\n.idea\n.vscode\n\n.git\n.github\n.gitignore\n.gitlab-ci.yml\n.gitmodules\n\n.conda\n.neptune\n.pytest_cache\n.mypy_cache\n.ruff_cache\n\n.pre-commit-config.yaml\ncommitlint.config.js\nLICENSE\n\n*.egg-info\ndocs/\noutputs/\nresults/\n"}
